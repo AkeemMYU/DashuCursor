@@ -12,7 +12,7 @@ public struct L10n: Sendable {
     }
 
     public var appTitle: String { t("大鼠指针", "Dashu Cursor") }
-    public var appSubtitle: String { t("美叽和大鼠 · 桌面伴侣", "Dashu Desktop Companion") }
+    public var appSubtitle: String { t("美叽和大鼠 · 非商业自用二创", "Dashu Companion · Fan Art") }
 
     public var tabAppearance: String { t("外观", "Style") }
     public var tabBehaviors: String { t("动作", "Moves") }
@@ -21,22 +21,22 @@ public struct L10n: Sendable {
 
     public var activeStatus: String { t("大鼠值班中", "Active") }
     public var pausedStatus: String { t("大鼠摸鱼暂停", "Paused") }
-    public var clickToInteract: String { t("点我一下试试 👆", "Click Dashu to test") }
+    public var clickToInteract: String { t("点我一下试试", "Click Dashu to test") }
 
     public var stylePreset: String { t("大鼠皮肤", "Dashu Skin") }
     public func presetName(_ p: DashuPreset) -> String {
         switch p {
-        case .classic: return t("经典大鼠", "Classic Dashu")
-        case .overworked: return t("深度班味", "Overworked")
+        case .classic: return t("经典原版大鼠", "Classic Dashu")
+        case .overworked: return t("熬夜班味版", "Overworked")
         case .tipsy: return t("下班微醺", "Off-Work Tipsy")
         case .midnight: return t("下水道夜行", "Midnight Sewer")
         }
     }
 
     public var sizeLabel: String { t("大鼠大小", "Dashu Size") }
-    public var eyeBagLabel: String { t("班味浓度（黑眼圈）", "Eye-Bag Intensity") }
-    public var shadingToggle: String { t("立体毛绒光影", "Soft Plush Shading") }
-    public var outlineToggle: String { t("漫画粗描边", "Comic Outline") }
+    public var eyeBagLabel: String { t("熬夜黑眼圈（可选）", "Tired Eye-Bags (Optional)") }
+    public var shadingToggle: String { t("柔和光影（关闭为原版扁平画风）", "Soft Shading (Off = Official Flat)") }
+    public var outlineToggle: String { t("原版漫画粗黑描边", "Bold Comic Outline") }
     public var hideInScreenshots: String { t("截屏与录屏中隐藏", "Hide from Screenshots") }
     public var shrinkOverMenu: String { t("经过菜单栏自动缩小", "Shrink Over Menu Bar") }
 
@@ -62,15 +62,15 @@ public struct L10n: Sendable {
     public var dragHold: String { t("拖拽时抱紧跟跑", "Hold On While Dragging") }
     public var scrollRoll: String { t("滚动滚轮团成球翻滚", "Curl & Roll on Scroll") }
     public var shakeDizzy: String { t("疯狂晃动晕眩变「鼠饼」", "Shake Dizzy & Pancake") }
-    public var idleActions: String { t("挂机喝「鼠界冰美式」& 睡「粘鼠板」", "Idle Iced Coffee & Sticky-Pad Nap") }
+    public var idleActions: String { t("挂机喝「老鼠药」& 睡「粘鼠板」", "Idle Rat-Poison Drink & Sticky-Pad Nap") }
     public var reduceMotion: String { t("减弱动态效果", "Reduce Motion") }
 
     public var toySection: String { t("桌面互动玩具", "Desktop Toy") }
     public func toyName(_ toy: DesktopToyKind) -> String {
         switch toy {
         case .none: return t("关闭玩具", "None")
+        case .icedAmericano: return t("老鼠药", "Rat Poison")
         case .ratChips: return t("马铃鼠片", "Rat Chips")
-        case .icedAmericano: return t("鼠界冰美式", "Iced Coffee")
         case .cheeseBall: return t("奶酪球", "Cheese Ball")
         }
     }
@@ -87,6 +87,7 @@ public struct L10n: Sendable {
     public var launchAtLogin: String { t("开机自动启动", "Open at Login") }
     public var languageLabel: String { t("界面语言", "Language") }
     public var performanceTitle: String { t("实时性能监控（Apple Silicon 120Hz ProMotion）", "Live Performance (Apple Silicon ProMotion)") }
+    public var creditNote: String { t("角色形象致敬原作者 @美叽和大鼠，仅作非商业个人学习与自用二创。", "Character inspired by @美叽和大鼠 (non-commercial personal fan art).") }
     public var resetButton: String { t("恢复默认设置", "Reset Defaults") }
     public var quitButton: String { t("退出大鼠指针", "Quit Dashu Cursor") }
 
@@ -94,7 +95,7 @@ public struct L10n: Sendable {
     public var menuSettings: String { t("打开设置面板...", "Open Settings...") }
     public var menuRecallToy: String { t("召回桌面玩具", "Recall Desktop Toy") }
     public var menuForceNap: String { t("让大鼠立刻睡粘鼠板", "Nap on Sticky Pad Now") }
-    public var menuForceSip: String { t("来一杯鼠界冰美式", "Sip Iced Coffee Now") }
+    public var menuForceSip: String { t("来一杯「老鼠药」", "Drink Rat Poison Now") }
     public var menuQuit: String { t("退出大鼠指针", "Quit Dashu Cursor") }
 
     public func stateName(_ state: DashuBehaviorState) -> String {
@@ -107,7 +108,7 @@ public struct L10n: Sendable {
         case .scrollRoll: return t("团成球翻滚", "Rolling")
         case .dizzy: return t("晃晕转圈", "Dizzy")
         case .pancake: return t("压成鼠饼", "Squished Pancake")
-        case .sippingCoffee: return t("续命喝冰美式", "Sipping Iced Coffee")
+        case .sippingCoffee: return t("续命喝老鼠药", "Drinking Rat Poison")
         case .nappingOnPad: return t("粘鼠板安睡中", "Napping on Sticky Pad")
         case .startleWake: return t("惊醒弹起", "Waking Up")
         case .chasingToy: return t("追着玩具拍", "Chasing Toy")

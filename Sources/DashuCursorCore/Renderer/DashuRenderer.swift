@@ -2,12 +2,14 @@ import Foundation
 import CoreGraphics
 import AppKit
 
-/// High-DPI procedural CoreGraphics vector renderer for 大鼠 (Dashu).
-/// Draws cleanly at any Retina scale in <0.3ms on Apple Silicon with zero bitmap blur.
+/// High-DPI procedural CoreGraphics vector renderer for 大鼠 (Dashu),
+/// faithfully styled after the official 2D comic character from「美叽和大鼠」:
+/// seamless wide dumpling head + round ears, bold flat comic black outlines,
+/// thick-outlined coral-pink inner ears, crisp flat black-and-white crescent eyes,
+/// pink nose with curved `<` snout bridge, cheek whisker dots, open maroon laughing
+/// mouth with white buck tooth, expressive curved arms, little flared feet,
+/// and the signature bright-orange「老鼠药」drink + red「粘鼠板」sleeping pad.
 public final class DashuRenderer: @unchecked Sendable {
-    private let colorSpace = CGColorSpaceCreateDeviceRGB()
-
-    // Cached custom sprite image if user selects one
     private var cachedCustomPath: String?
     private var cachedCustomImage: CGImage?
 
@@ -28,7 +30,7 @@ public final class DashuRenderer: @unchecked Sendable {
         let effectiveSize = config.size * snapshot.menuScale
         let unit = effectiveSize / 100.0
 
-        // Custom sprite mode if configured
+        // Custom sprite mode if user selected their own image
         if let customPath = config.customSpritePath, !customPath.isEmpty,
            let cgImg = loadCustomSprite(path: customPath) {
             drawCustomSprite(in: ctx, image: cgImg, center: center, unit: unit, snapshot: snapshot)
@@ -36,33 +38,32 @@ public final class DashuRenderer: @unchecked Sendable {
             return
         }
 
-        // Ground shadow (soft subtle contact shadow)
+        // Subtle ground contact shadow
         drawGroundShadow(in: ctx, center: center, unit: unit, snapshot: snapshot)
 
-        // Sticky Rat Trap ("粘鼠板") bed beneath Dashu when napping!
+        // Red "粘鼠板" sleeping pad beneath Dashu when napping
         if snapshot.state == .nappingOnPad {
-            drawStickyPad(in: ctx, center: center, unit: unit, snapshot: snapshot, config: config)
+            drawStickyPad(in: ctx, center: center, unit: unit, config: config)
         }
 
-        // Apply world-space character transform (position bob, roll, lean, squash/stretch)
         ctx.translateBy(x: center.x, y: center.y)
 
-        // Vertical hop/bounce offset during walk/sprint/wake
+        // Expressive vertical hop / bounce
         var verticalOffset: CGFloat = 0
         switch snapshot.state {
         case .walk, .chasingToy:
-            verticalOffset = abs(CGFloat(sin(snapshot.walkPhase))) * 4.5 * unit
+            verticalOffset = abs(CGFloat(sin(snapshot.walkPhase))) * 5.0 * unit
         case .sprint:
-            verticalOffset = abs(CGFloat(sin(snapshot.walkPhase))) * 7.5 * unit
+            verticalOffset = abs(CGFloat(sin(snapshot.walkPhase))) * 8.0 * unit
         case .startleWake:
             let p = min(1.0, CGFloat(snapshot.stateTime / 0.22))
             verticalOffset = sin(p * .pi) * 16.0 * unit
         case .pancake:
-            verticalOffset = -14.0 * unit
+            verticalOffset = -15.0 * unit
         case .nappingOnPad:
-            verticalOffset = -4.0 * unit
+            verticalOffset = -2.0 * unit
         case .swatLeft, .swatRight, .swatBoth:
-            verticalOffset = sin(snapshot.swatProgress * .pi) * 4.0 * unit
+            verticalOffset = sin(snapshot.swatProgress * .pi) * 4.5 * unit
         default:
             break
         }
@@ -74,7 +75,6 @@ public final class DashuRenderer: @unchecked Sendable {
             ctx.rotate(by: snapshot.leanAngle)
         }
 
-        // Horizontal facing (keep magnitude >= 0.15 so mid-turn doesn't vanish)
         let facingScaleX: CGFloat
         if abs(snapshot.facing) < 0.18 {
             facingScaleX = snapshot.facing >= 0 ? 0.18 : -0.18
@@ -83,367 +83,410 @@ public final class DashuRenderer: @unchecked Sendable {
         }
         ctx.scaleBy(x: snapshot.scaleX * facingScaleX, y: snapshot.scaleY)
 
-        // Colors from preset
         let palette = makePalette(config: config)
-        let lineWidth: CGFloat = config.enableOutline ? max(1.4, 2.35 * unit) : 0
+        let inkWidth: CGFloat = config.enableOutline ? max(1.8, 3.2 * unit) : 0
 
         if snapshot.state == .scrollRoll {
-            drawRolledBallDashu(in: ctx, unit: unit, snapshot: snapshot, palette: palette, lineWidth: lineWidth, config: config)
+            drawRolledBallDashu(in: ctx, unit: unit, palette: palette, inkWidth: inkWidth)
         } else {
-            drawStandardDashu(in: ctx, unit: unit, snapshot: snapshot, palette: palette, lineWidth: lineWidth, config: config)
+            drawOfficialDashu(in: ctx, unit: unit, snapshot: snapshot, palette: palette, inkWidth: inkWidth, config: config)
         }
 
         ctx.restoreGState()
 
-        // Screen-aligned overlays (never flipped horizontally!)
+        // Screen-aligned comic overlays (Zzz, dizzy stars, teardrops — never flipped!)
         ctx.saveGState()
         ctx.translateBy(x: center.x, y: center.y + verticalOffset)
-        drawScreenSpaceOverlays(in: ctx, unit: unit, snapshot: snapshot, config: config)
+        drawScreenSpaceOverlays(in: ctx, unit: unit, snapshot: snapshot)
         ctx.restoreGState()
     }
 
-    // MARK: - Palette
+    // MARK: - Official Color Palette
 
     private struct Palette {
         let body: CGColor
         let bodyShadow: CGColor
-        let bodyHighlight: CGColor
-        let belly: CGColor
-        let earInner: CGColor
+        let earPink: CGColor
         let nosePink: CGColor
-        let tailColor: CGColor
+        let mouthDark: CGColor
+        let tonguePink: CGColor
         let ink: CGColor
         let eyeBag: CGColor
         let blush: CGColor
+        let poisonOrange: CGColor
+        let tearCyan: CGColor
     }
 
     private func makePalette(config: DashuRenderConfig) -> Palette {
         let body = colorFromHex(config.preset.bodyColorHex)
-        let belly = colorFromHex(config.preset.bellyColorHex)
-        let earInner = colorFromHex(config.preset.earInnerHex)
-        let bodyShadow = darken(body, factor: 0.84)
-        let bodyHighlight = lighten(body, factor: 1.14)
-        let ink = CGColor(srgbRed: 0.13, green: 0.13, blue: 0.15, alpha: 1.0)
-        let bagAlpha = CGFloat(max(0.0, min(1.0, config.eyeBagIntensity))) * 0.66
-        let eyeBag = CGColor(srgbRed: 0.20, green: 0.17, blue: 0.27, alpha: bagAlpha)
-        let blush = CGColor(srgbRed: 0.98, green: 0.56, blue: 0.64, alpha: config.preset.hasBlush ? 0.55 : 0.0)
-        let tail = CGColor(srgbRed: 0.86, green: 0.68, blue: 0.72, alpha: 1.0)
+        let bodyShadow = darken(body, factor: 0.88)
+        let pink = colorFromHex(config.preset.earInnerHex)
+        let ink = CGColor(srgbRed: 0.07, green: 0.07, blue: 0.08, alpha: 1.0)
+        let bagAlpha = CGFloat(max(0.0, min(1.0, config.eyeBagIntensity))) * 0.54
         return Palette(
             body: body,
             bodyShadow: bodyShadow,
-            bodyHighlight: bodyHighlight,
-            belly: belly,
-            earInner: earInner,
-            nosePink: CGColor(srgbRed: 0.96, green: 0.61, blue: 0.68, alpha: 1.0),
-            tailColor: tail,
+            earPink: pink,
+            nosePink: CGColor(srgbRed: 0.97, green: 0.55, blue: 0.60, alpha: 1.0),
+            mouthDark: CGColor(srgbRed: 0.55, green: 0.12, blue: 0.16, alpha: 1.0),
+            tonguePink: CGColor(srgbRed: 0.95, green: 0.55, blue: 0.60, alpha: 1.0),
             ink: ink,
-            eyeBag: eyeBag,
-            blush: blush
+            eyeBag: CGColor(srgbRed: 0.22, green: 0.19, blue: 0.28, alpha: bagAlpha),
+            blush: CGColor(srgbRed: 0.99, green: 0.54, blue: 0.62, alpha: config.preset.hasBlush ? 0.52 : 0.0),
+            poisonOrange: CGColor(srgbRed: 0.96, green: 0.55, blue: 0.15, alpha: 1.0),
+            tearCyan: CGColor(srgbRed: 0.53, green: 0.89, blue: 0.99, alpha: 1.0)
         )
     }
 
-    // MARK: - Main Dashu Character
+    // MARK: - Official Full-Body Seamless Silhouette
 
-    private func drawStandardDashu(
+    private func drawOfficialDashu(
         in ctx: CGContext,
         unit: CGFloat,
         snapshot: DashuAnimationSnapshot,
         palette: Palette,
-        lineWidth: CGFloat,
+        inkWidth: CGFloat,
         config: DashuRenderConfig
     ) {
-        // 1. Expressive swishing tail (behind body)
-        drawTail(in: ctx, unit: unit, snapshot: snapshot, palette: palette, lineWidth: lineWidth)
+        let earBounceY = snapshot.earBounce * 4.5 * unit
+        let leftEarRect = CGRect(x: -33.5 * unit, y: 17.5 * unit + earBounceY, width: 27.5 * unit, height: 26.5 * unit)
+        let rightEarRect = CGRect(x: 9.0 * unit, y: 18.5 * unit + earBounceY, width: 27.5 * unit, height: 26.5 * unit)
 
-        // 2. Back feet / hind paws (behind body)
-        drawHindFeet(in: ctx, unit: unit, snapshot: snapshot, palette: palette, lineWidth: lineWidth)
+        // Signature wide squashed-dumpling head (wider than tall, plump cheeks!)
+        let headPath = makeDumplingHeadPath(unit: unit)
 
-        // 3. Big round iconic ears (with bouncy secondary motion)
-        drawEars(in: ctx, unit: unit, snapshot: snapshot, palette: palette, lineWidth: lineWidth, config: config)
+        // Cute seamless narrower rounded lower torso (visible below head like official standing Dashu)
+        let torsoRect = CGRect(x: -22.5 * unit, y: -32.0 * unit, width: 45.0 * unit, height: 34.0 * unit)
+        let torsoPath = CGPath(roundedRect: torsoRect, cornerWidth: 16 * unit, cornerHeight: 16 * unit, transform: nil)
 
-        // 4. Chubby pear/dome body
-        drawBody(in: ctx, unit: unit, snapshot: snapshot, palette: palette, lineWidth: lineWidth, config: config)
+        // Cute tiny outward-flared L-feet (like official cle4/cle9 full-body Dashu!)
+        let (leftFootPath, rightFootPath) = makeFlaredFeetPaths(unit: unit, snapshot: snapshot)
 
-        // 5. Iconic face (smoky eye-bags, big wide crescent eyes, pink nose, whiskers, buck-tooth smile)
-        drawFace(in: ctx, unit: unit, snapshot: snapshot, palette: palette, lineWidth: lineWidth, config: config)
+        // --- PASS 1: Bold Unified Black Silhouette Outline (Seamless — ZERO seam lines across ears/neck!) ---
+        if inkWidth > 0 {
+            ctx.saveGState()
+            ctx.setStrokeColor(palette.ink)
+            ctx.setLineWidth(inkWidth * 2.0)
+            ctx.setLineJoin(.round)
+            ctx.setLineCap(.round)
 
-        // 6. Front paws + props (Swatting / Dragging / Holding 鼠界冰美式)
-        drawFrontPawsAndProps(in: ctx, unit: unit, snapshot: snapshot, palette: palette, lineWidth: lineWidth, config: config)
-    }
+            if snapshot.state != .nappingOnPad {
+                ctx.addPath(leftFootPath)
+                ctx.strokePath()
+                ctx.addPath(rightFootPath)
+                ctx.strokePath()
+                ctx.addPath(torsoPath)
+                ctx.strokePath()
+            }
 
-    private func drawGroundShadow(
-        in ctx: CGContext,
-        center: CGPoint,
-        unit: CGFloat,
-        snapshot: DashuAnimationSnapshot
-    ) {
-        let shadowWidth: CGFloat = (snapshot.state == .pancake ? 96 : (snapshot.state == .nappingOnPad ? 104 : 68)) * unit
-        let shadowHeight: CGFloat = 14 * unit
-        let shadowRect = CGRect(
-            x: center.x - shadowWidth * 0.5,
-            y: center.y - 38 * unit - shadowHeight * 0.5,
-            width: shadowWidth,
-            height: shadowHeight
-        )
+            ctx.addEllipse(in: leftEarRect)
+            ctx.strokePath()
+            ctx.addEllipse(in: rightEarRect)
+            ctx.strokePath()
+
+            ctx.addPath(headPath)
+            ctx.strokePath()
+            ctx.restoreGState()
+        }
+
+        // --- PASS 2: Clean Flat Light-Grey Fill over all merged body parts ---
         ctx.saveGState()
-        ctx.setFillColor(CGColor(srgbRed: 0.08, green: 0.09, blue: 0.14, alpha: 0.17))
-        ctx.fillEllipse(in: shadowRect)
+        ctx.setFillColor(palette.body)
+        if snapshot.state != .nappingOnPad {
+            ctx.addPath(leftFootPath)
+            ctx.fillPath()
+            ctx.addPath(rightFootPath)
+            ctx.fillPath()
+            ctx.addPath(torsoPath)
+            ctx.fillPath()
+        }
+        ctx.fillEllipse(in: leftEarRect)
+        ctx.fillEllipse(in: rightEarRect)
+        ctx.addPath(headPath)
+        ctx.fillPath()
+
+        // Optional soft shading (OFF by default to stay 100% faithful to official flat 2D comic look)
+        if config.enableShading {
+            ctx.saveGState()
+            ctx.addPath(headPath)
+            ctx.clip()
+            ctx.setFillColor(palette.bodyShadow)
+            ctx.fillEllipse(in: CGRect(x: -42 * unit, y: -30 * unit, width: 84 * unit, height: 22 * unit))
+            ctx.restoreGState()
+        }
         ctx.restoreGState()
+
+        // --- PASS 3: Official Thick-Outlined Coral-Pink Inner Ears ---
+        for earRect in [leftEarRect, rightEarRect] {
+            let innerRect = earRect.insetBy(dx: 6.8 * unit, dy: 6.8 * unit)
+            ctx.saveGState()
+            ctx.setFillColor(palette.earPink)
+            ctx.fillEllipse(in: innerRect)
+            if inkWidth > 0 {
+                ctx.setStrokeColor(palette.ink)
+                ctx.setLineWidth(max(1.5, inkWidth * 0.85))
+                ctx.strokeEllipse(in: innerRect)
+            }
+            ctx.restoreGState()
+        }
+
+        // --- PASS 4: Expressive Curved Noodle Arms + Official「老鼠药」Prop ---
+        drawArmsAndProps(in: ctx, unit: unit, snapshot: snapshot, palette: palette, inkWidth: inkWidth)
+
+        // --- PASS 5: Unmistakable Official Face ---
+        drawOfficialFace(in: ctx, unit: unit, snapshot: snapshot, palette: palette, inkWidth: inkWidth, config: config)
     }
 
-    private func drawTail(
+    private func makeDumplingHeadPath(unit: CGFloat) -> CGPath {
+        // Wide, plump steamed-bun / dumpling cheek profile matching avatar.jpg & cle3.png!
+        let p = CGMutablePath()
+        p.move(to: CGPoint(x: 0, y: 31 * unit))
+        p.addCurve(
+            to: CGPoint(x: 37.5 * unit, y: 4 * unit),
+            control1: CGPoint(x: 22 * unit, y: 31 * unit),
+            control2: CGPoint(x: 37.5 * unit, y: 19 * unit)
+        )
+        p.addCurve(
+            to: CGPoint(x: 0, y: -20 * unit),
+            control1: CGPoint(x: 37.5 * unit, y: -12 * unit),
+            control2: CGPoint(x: 22 * unit, y: -20 * unit)
+        )
+        p.addCurve(
+            to: CGPoint(x: -37.5 * unit, y: 4 * unit),
+            control1: CGPoint(x: -22 * unit, y: -20 * unit),
+            control2: CGPoint(x: -37.5 * unit, y: -12 * unit)
+        )
+        p.addCurve(
+            to: CGPoint(x: 0, y: 31 * unit),
+            control1: CGPoint(x: -37.5 * unit, y: 19 * unit),
+            control2: CGPoint(x: -22 * unit, y: 31 * unit)
+        )
+        p.closeSubpath()
+        return p
+    }
+
+    private func makeFlaredFeetPaths(unit: CGFloat, snapshot: DashuAnimationSnapshot) -> (CGPath, CGPath) {
+        let isMoving = snapshot.state == .walk || snapshot.state == .sprint || snapshot.state == .dragHold || snapshot.state == .chasingToy
+        let strideAmp: CGFloat = snapshot.state == .sprint ? 9.5 : (isMoving ? 6.5 : 0)
+        let leftDX = CGFloat(sin(snapshot.walkPhase)) * strideAmp * unit
+        let rightDX = CGFloat(sin(snapshot.walkPhase + .pi)) * strideAmp * unit
+        let leftLift = max(0, CGFloat(cos(snapshot.walkPhase))) * (strideAmp * 0.55) * unit
+        let rightLift = max(0, CGFloat(cos(snapshot.walkPhase + .pi))) * (strideAmp * 0.55) * unit
+
+        let leftRect = CGRect(x: -22 * unit + leftDX, y: -38.5 * unit + leftLift, width: 14.5 * unit, height: 10.5 * unit)
+        let rightRect = CGRect(x: 8.5 * unit + rightDX, y: -38.5 * unit + rightLift, width: 14.5 * unit, height: 10.5 * unit)
+        return (
+            CGPath(roundedRect: leftRect, cornerWidth: 5 * unit, cornerHeight: 5 * unit, transform: nil),
+            CGPath(roundedRect: rightRect, cornerWidth: 5 * unit, cornerHeight: 5 * unit, transform: nil)
+        )
+    }
+
+    // MARK: - Expressive Official Curved Arms & Bright-Orange「老鼠药」
+
+    private func drawArmsAndProps(
         in ctx: CGContext,
         unit: CGFloat,
         snapshot: DashuAnimationSnapshot,
         palette: Palette,
-        lineWidth: CGFloat
+        inkWidth: CGFloat
     ) {
-        let wag1 = CGFloat(sin(snapshot.tailPhase)) * 8.0 * unit
-        let wag2 = CGFloat(cos(snapshot.tailPhase * 1.15)) * 11.0 * unit
-        let stretch = snapshot.speedNormalized * 10.0 * unit
+        if snapshot.state == .sippingCoffee {
+            // Left arm extends cleanly from torso to hold the iconic bright-orange "老鼠药" carton (avatar.jpg!)
+            drawCurvedArm(
+                in: ctx,
+                start: CGPoint(x: -18 * unit, y: -19 * unit),
+                control: CGPoint(x: -26 * unit, y: -20 * unit),
+                end: CGPoint(x: -31 * unit, y: -14 * unit),
+                thickness: 6.8 * unit,
+                palette: palette,
+                inkWidth: inkWidth
+            )
+            // Right arm raised happily beside cheek (exact avatar.jpg pose!)
+            drawCurvedArm(
+                in: ctx,
+                start: CGPoint(x: 18 * unit, y: -19 * unit),
+                control: CGPoint(x: 29 * unit, y: -13 * unit),
+                end: CGPoint(x: 21 * unit, y: -5 * unit),
+                thickness: 6.8 * unit,
+                palette: palette,
+                inkWidth: inkWidth
+            )
+            // Official bright-orange "老鼠药" drink carton with white bent straw!
+            drawOfficialRatPoisonBox(in: ctx, unit: unit, snapshot: snapshot, palette: palette, inkWidth: inkWidth)
+            return
+        }
 
-        let start = CGPoint(x: -28 * unit, y: -18 * unit)
-        let cp1 = CGPoint(x: (-46 - stretch * 0.5) * unit, y: (-22 * unit) + wag1 * 0.6)
-        let cp2 = CGPoint(x: (-58 - stretch) * unit, y: (-6 * unit) + wag2)
-        let end = CGPoint(x: (-66 - stretch) * unit, y: (6 * unit) + wag1)
+        if snapshot.state == .nappingOnPad {
+            // Cute tucked arms resting peacefully on the sticky pad
+            drawCurvedArm(
+                in: ctx,
+                start: CGPoint(x: -24 * unit, y: -12 * unit),
+                control: CGPoint(x: -31 * unit, y: -16 * unit),
+                end: CGPoint(x: -20 * unit, y: -20 * unit),
+                thickness: 8.0 * unit,
+                palette: palette,
+                inkWidth: inkWidth
+            )
+            drawCurvedArm(
+                in: ctx,
+                start: CGPoint(x: 24 * unit, y: -12 * unit),
+                control: CGPoint(x: 31 * unit, y: -16 * unit),
+                end: CGPoint(x: 20 * unit, y: -20 * unit),
+                thickness: 8.0 * unit,
+                palette: palette,
+                inkWidth: inkWidth
+            )
+            return
+        }
 
-        let path = CGMutablePath()
-        path.move(to: start)
-        path.addCurve(to: end, control1: cp1, control2: cp2)
+        if snapshot.state == .swatLeft || snapshot.state == .swatRight || snapshot.state == .swatBoth {
+            let reach = sin(snapshot.swatProgress * .pi)
+            let leftReach = (snapshot.swatSide <= 0) ? reach : 0
+            let rightReach = (snapshot.swatSide >= 0) ? reach : 0
+
+            drawCurvedArm(
+                in: ctx,
+                start: CGPoint(x: -20 * unit, y: -14 * unit),
+                control: CGPoint(x: (-29 - leftReach * 8) * unit, y: (-10 + leftReach * 14) * unit),
+                end: CGPoint(x: (-24 - leftReach * 12) * unit, y: (-4 + leftReach * 22) * unit),
+                thickness: 8.5 * unit,
+                palette: palette,
+                inkWidth: inkWidth
+            )
+            drawCurvedArm(
+                in: ctx,
+                start: CGPoint(x: 20 * unit, y: -14 * unit),
+                control: CGPoint(x: (31 + rightReach * 10) * unit, y: (-10 + rightReach * 16) * unit),
+                end: CGPoint(x: (28 + rightReach * 16) * unit, y: (-2 + rightReach * 24) * unit),
+                thickness: 8.5 * unit,
+                palette: palette,
+                inkWidth: inkWidth
+            )
+            return
+        }
+
+        if snapshot.state == .dragHold {
+            let jitter = CGFloat(sin(snapshot.totalTime * 26.0)) * 2.0 * unit
+            drawCurvedArm(
+                in: ctx,
+                start: CGPoint(x: 16 * unit, y: -10 * unit),
+                control: CGPoint(x: 28 * unit, y: -6 * unit + jitter),
+                end: CGPoint(x: 36 * unit, y: -3 * unit + jitter),
+                thickness: 8.5 * unit,
+                palette: palette,
+                inkWidth: inkWidth
+            )
+            drawCurvedArm(
+                in: ctx,
+                start: CGPoint(x: 14 * unit, y: -20 * unit),
+                control: CGPoint(x: 27 * unit, y: -18 * unit - jitter),
+                end: CGPoint(x: 35 * unit, y: -14 * unit - jitter),
+                thickness: 8.5 * unit,
+                palette: palette,
+                inkWidth: inkWidth
+            )
+            return
+        }
+
+        // Standard idle / walking / sprinting lively noodle arms!
+        let isMoving = snapshot.state == .walk || snapshot.state == .sprint || snapshot.state == .chasingToy
+        let swing = isMoving ? CGFloat(sin(snapshot.walkPhase)) * 9.0 * unit : 0
+
+        drawCurvedArm(
+            in: ctx,
+            start: CGPoint(x: -18 * unit, y: -19 * unit),
+            control: CGPoint(x: -27 * unit, y: -21 * unit - swing * 0.4),
+            end: CGPoint(x: -24 * unit - swing * 0.4, y: -27 * unit + swing * 0.5),
+            thickness: 6.8 * unit,
+            palette: palette,
+            inkWidth: inkWidth
+        )
+        drawCurvedArm(
+            in: ctx,
+            start: CGPoint(x: 18 * unit, y: -19 * unit),
+            control: CGPoint(x: 28 * unit, y: -17 * unit + swing * 0.4),
+            end: CGPoint(x: 24 * unit + swing * 0.4, y: -11 * unit + swing * 0.6),
+            thickness: 6.8 * unit,
+            palette: palette,
+            inkWidth: inkWidth
+        )
+    }
+
+    private func drawCurvedArm(
+        in ctx: CGContext,
+        start: CGPoint,
+        control: CGPoint,
+        end: CGPoint,
+        thickness: CGFloat,
+        palette: Palette,
+        inkWidth: CGFloat
+    ) {
+        let armPath = CGMutablePath()
+        armPath.move(to: start)
+        armPath.addQuadCurve(to: end, control: control)
 
         ctx.saveGState()
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
 
-        if lineWidth > 0 {
-            ctx.addPath(path)
+        if inkWidth > 0 {
+            ctx.addPath(armPath)
             ctx.setStrokeColor(palette.ink)
-            ctx.setLineWidth(5.8 * unit + lineWidth * 1.2)
+            ctx.setLineWidth(thickness + inkWidth * 1.85)
             ctx.strokePath()
         }
 
-        ctx.addPath(path)
-        ctx.setStrokeColor(palette.tailColor)
-        ctx.setLineWidth(4.8 * unit)
+        ctx.addPath(armPath)
+        ctx.setStrokeColor(palette.body)
+        ctx.setLineWidth(thickness)
         ctx.strokePath()
-        ctx.restoreGState()
-    }
 
-    private func drawHindFeet(
-        in ctx: CGContext,
-        unit: CGFloat,
-        snapshot: DashuAnimationSnapshot,
-        palette: Palette,
-        lineWidth: CGFloat
-    ) {
-        guard snapshot.state != .nappingOnPad else { return }
-
-        let isMoving = snapshot.state == .walk || snapshot.state == .sprint || snapshot.state == .dragHold || snapshot.state == .chasingToy
-        let strideAmp: CGFloat = snapshot.state == .sprint ? 10.0 : (isMoving ? 7.0 : 0.0)
-        let leftStride = CGFloat(sin(snapshot.walkPhase)) * strideAmp * unit
-        let rightStride = CGFloat(sin(snapshot.walkPhase + .pi)) * strideAmp * unit
-        let leftLift = max(0, CGFloat(cos(snapshot.walkPhase))) * (strideAmp * 0.55) * unit
-        let rightLift = max(0, CGFloat(cos(snapshot.walkPhase + .pi))) * (strideAmp * 0.55) * unit
-
-        let feet: [(CGPoint, CGSize)] = [
-            (CGPoint(x: -17 * unit + leftStride, y: -32 * unit + leftLift), CGSize(width: 17 * unit, height: 11 * unit)),
-            (CGPoint(x: 15 * unit + rightStride, y: -32 * unit + rightLift), CGSize(width: 17 * unit, height: 11 * unit))
-        ]
-
-        for (pos, sz) in feet {
-            let rect = CGRect(x: pos.x - sz.width * 0.5, y: pos.y - sz.height * 0.5, width: sz.width, height: sz.height)
-            ctx.saveGState()
-            ctx.setFillColor(palette.bodyShadow)
-            ctx.fillEllipse(in: rect)
-            if lineWidth > 0 {
-                ctx.setStrokeColor(palette.ink)
-                ctx.setLineWidth(lineWidth)
-                ctx.strokeEllipse(in: rect)
-            }
-            ctx.restoreGState()
-        }
-    }
-
-    private func drawEars(
-        in ctx: CGContext,
-        unit: CGFloat,
-        snapshot: DashuAnimationSnapshot,
-        palette: Palette,
-        lineWidth: CGFloat,
-        config: DashuRenderConfig
-    ) {
-        let bounceY = snapshot.earBounce * 5.0 * unit
-        let earSpecs: [(x: CGFloat, y: CGFloat, tilt: CGFloat)] = [
-            (-20 * unit, 30 * unit + bounceY, 0.24 + snapshot.earBounce * 0.14),
-            (20 * unit, 30 * unit + bounceY, -0.24 - snapshot.earBounce * 0.14)
-        ]
-
-        for ear in earSpecs {
-            ctx.saveGState()
-            ctx.translateBy(x: ear.x, y: ear.y)
-            ctx.rotate(by: ear.tilt)
-
-            let outerRect = CGRect(x: -14.5 * unit, y: -13.5 * unit, width: 29 * unit, height: 27 * unit)
-            ctx.setFillColor(palette.body)
-            ctx.fillEllipse(in: outerRect)
-
-            if config.enableShading {
-                ctx.saveGState()
-                ctx.addEllipse(in: outerRect)
-                ctx.clip()
-                let highlightRect = CGRect(x: -12 * unit, y: -4 * unit, width: 24 * unit, height: 18 * unit)
-                ctx.setFillColor(palette.bodyHighlight)
-                ctx.fillEllipse(in: highlightRect)
-                ctx.restoreGState()
-            }
-
-            if lineWidth > 0 {
-                ctx.setStrokeColor(palette.ink)
-                ctx.setLineWidth(lineWidth)
-                ctx.strokeEllipse(in: outerRect)
-            }
-
-            // Iconic cute round pink inner ear
-            let innerRect = CGRect(x: -7.5 * unit, y: -7.0 * unit, width: 15 * unit, height: 14 * unit)
-            ctx.setFillColor(palette.earInner)
-            ctx.fillEllipse(in: innerRect)
-
-            if lineWidth > 0 {
-                ctx.setStrokeColor(CGColor(srgbRed: 0.78, green: 0.42, blue: 0.48, alpha: 0.45))
-                ctx.setLineWidth(max(0.8, 1.0 * unit))
-                ctx.strokeEllipse(in: innerRect)
-            }
-
-            ctx.restoreGState()
-        }
-    }
-
-    private func drawBody(
-        in ctx: CGContext,
-        unit: CGFloat,
-        snapshot: DashuAnimationSnapshot,
-        palette: Palette,
-        lineWidth: CGFloat,
-        config: DashuRenderConfig
-    ) {
-        // Chubby rounded dome/pear silhouette matching 大鼠's adorable plump shape
-        let bodyPath = CGMutablePath()
-        let topY: CGFloat = 31 * unit
-        let bottomY: CGFloat = -31 * unit
-        let topW: CGFloat = 29 * unit
-        let botW: CGFloat = 37 * unit
-
-        bodyPath.move(to: CGPoint(x: 0, y: topY))
-        bodyPath.addCurve(
-            to: CGPoint(x: botW, y: -8 * unit),
-            control1: CGPoint(x: topW * 0.92, y: topY),
-            control2: CGPoint(x: botW, y: 14 * unit)
-        )
-        bodyPath.addCurve(
-            to: CGPoint(x: 0, y: bottomY),
-            control1: CGPoint(x: botW, y: -26 * unit),
-            control2: CGPoint(x: 22 * unit, y: bottomY)
-        )
-        bodyPath.addCurve(
-            to: CGPoint(x: -botW, y: -8 * unit),
-            control1: CGPoint(x: -22 * unit, y: bottomY),
-            control2: CGPoint(x: -botW, y: -26 * unit)
-        )
-        bodyPath.addCurve(
-            to: CGPoint(x: 0, y: topY),
-            control1: CGPoint(x: -botW, y: 14 * unit),
-            control2: CGPoint(x: -topW * 0.92, y: topY)
-        )
-        bodyPath.closeSubpath()
-
-        ctx.saveGState()
-        ctx.addPath(bodyPath)
+        // Cute tiny shoulder blend circle so arm flows seamlessly out of torso
+        let shoulderR = thickness * 0.55
         ctx.setFillColor(palette.body)
-        ctx.fillPath()
-
-        if config.enableShading {
-            ctx.saveGState()
-            ctx.addPath(bodyPath)
-            ctx.clip()
-
-            // Soft bottom rim shadow for plush depth
-            let shadowOval = CGRect(x: -44 * unit, y: -44 * unit, width: 88 * unit, height: 34 * unit)
-            ctx.setFillColor(palette.bodyShadow)
-            ctx.fillEllipse(in: shadowOval)
-
-            // Soft lighter belly/cheek patch
-            let bellyOval = CGRect(x: -20 * unit, y: -27 * unit, width: 42 * unit, height: 24 * unit)
-            ctx.setFillColor(palette.belly)
-            ctx.fillEllipse(in: bellyOval)
-
-            // Subtle top plush sheen
-            let crownSheen = CGRect(x: -18 * unit, y: 16 * unit, width: 34 * unit, height: 14 * unit)
-            ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.14))
-            ctx.fillEllipse(in: crownSheen)
-
-            ctx.restoreGState()
-        }
-
-        if lineWidth > 0 {
-            ctx.addPath(bodyPath)
-            ctx.setStrokeColor(palette.ink)
-            ctx.setLineWidth(lineWidth)
-            ctx.setLineJoin(.round)
-            ctx.strokePath()
-        }
-
+        ctx.fillEllipse(in: CGRect(x: start.x - shoulderR, y: start.y - shoulderR, width: shoulderR * 2, height: shoulderR * 2))
         ctx.restoreGState()
     }
 
-    private func drawFace(
+    // MARK: - Unmistakable Official Face
+
+    private func drawOfficialFace(
         in ctx: CGContext,
         unit: CGFloat,
         snapshot: DashuAnimationSnapshot,
         palette: Palette,
-        lineWidth: CGFloat,
+        inkWidth: CGFloat,
         config: DashuRenderConfig
     ) {
-        // Slight head shift in direction of gaze (projected into flipped local X)
         let localGazeX = snapshot.gazeOffset.x * (snapshot.facing >= 0 ? 1 : -1)
         let localGazeY = snapshot.gazeOffset.y
-        let faceCenterX: CGFloat = 3.0 * unit + localGazeX * 2.5 * unit
-        let faceCenterY: CGFloat = 3.5 * unit + localGazeY * 1.6 * unit
+        let fx: CGFloat = 2.0 * unit + localGazeX * 2.5 * unit
+        let fy: CGFloat = 8.5 * unit + localGazeY * 1.5 * unit
 
-        let leftEyeCenter = CGPoint(x: faceCenterX - 11.5 * unit, y: faceCenterY + 5.0 * unit)
-        let rightEyeCenter = CGPoint(x: faceCenterX + 10.5 * unit, y: faceCenterY + 5.0 * unit)
+        let leftEye = CGPoint(x: fx - 9.5 * unit, y: fy + 4.0 * unit)
+        let rightEye = CGPoint(x: fx + 10.0 * unit, y: fy + 4.8 * unit)
 
-        // 1. Iconic Smoky Eye-Bags ("班味黑眼圈")
+        // Optional Tired Eye-Bags (0% by default for authentic official clean look!)
         if config.eyeBagIntensity > 0.02 {
             let intensity = CGFloat(config.eyeBagIntensity)
-            let bagScale = 0.78 + intensity * 0.36
-            for eyeCenter in [leftEyeCenter, rightEyeCenter] {
+            for eye in [leftEye, rightEye] {
                 ctx.saveGState()
-                // Focused smoky under-eye crescent halo (classic tired rat eye-bags!)
-                let outerBag = CGRect(
-                    x: eyeCenter.x - 8.2 * unit * bagScale,
-                    y: eyeCenter.y - 9.4 * unit * bagScale,
-                    width: 16.4 * unit * bagScale,
-                    height: 14.8 * unit * bagScale
+                let bagRect = CGRect(
+                    x: eye.x - 8.2 * unit,
+                    y: eye.y - 9.2 * unit,
+                    width: 16.4 * unit,
+                    height: 12.0 * unit
                 )
                 ctx.setFillColor(palette.eyeBag)
-                ctx.fillEllipse(in: outerBag)
+                ctx.fillEllipse(in: bagRect)
 
-                // Deeper under-eye tired crease for high 班味
-                if config.eyeBagIntensity > 0.45 {
-                    let creasePath = CGMutablePath()
-                    creasePath.addArc(
-                        center: CGPoint(x: eyeCenter.x, y: eyeCenter.y - 1.2 * unit),
-                        radius: 8.2 * unit,
-                        startAngle: .pi * 1.15,
-                        endAngle: .pi * 1.85,
-                        clockwise: false
-                    )
-                    ctx.addPath(creasePath)
-                    ctx.setStrokeColor(CGColor(srgbRed: 0.16, green: 0.13, blue: 0.22, alpha: intensity * 0.56))
-                    ctx.setLineWidth(max(1.0, 1.5 * unit))
-                    ctx.setLineCap(.round)
-                    ctx.strokePath()
-                }
+                let bagLine = CGMutablePath()
+                bagLine.addArc(center: CGPoint(x: eye.x, y: eye.y - 1.5 * unit), radius: 7.5 * unit, startAngle: .pi * 1.15, endAngle: .pi * 1.85, clockwise: false)
+                ctx.addPath(bagLine)
+                ctx.setStrokeColor(CGColor(srgbRed: 0.12, green: 0.10, blue: 0.18, alpha: intensity * 0.65))
+                ctx.setLineWidth(max(1.1, 1.6 * unit))
+                ctx.setLineCap(.round)
+                ctx.strokePath()
                 ctx.restoreGState()
             }
         }
@@ -452,174 +495,167 @@ public final class DashuRenderer: @unchecked Sendable {
         if config.preset.hasBlush {
             ctx.saveGState()
             ctx.setFillColor(palette.blush)
-            ctx.fillEllipse(in: CGRect(x: leftEyeCenter.x - 10 * unit, y: faceCenterY - 9 * unit, width: 11 * unit, height: 6.5 * unit))
-            ctx.fillEllipse(in: CGRect(x: rightEyeCenter.x - 1 * unit, y: faceCenterY - 9 * unit, width: 11 * unit, height: 6.5 * unit))
+            ctx.fillEllipse(in: CGRect(x: leftEye.x - 12 * unit, y: fy - 10 * unit, width: 12 * unit, height: 7 * unit))
+            ctx.fillEllipse(in: CGRect(x: rightEye.x + 1 * unit, y: fy - 10 * unit, width: 12 * unit, height: 7 * unit))
             ctx.restoreGState()
         }
 
-        // 2. Eyes (Expression-dependent!)
-        let eyeW: CGFloat = 11.2 * unit
-        let eyeH: CGFloat = 12.6 * unit
+        // 1. EYES — Authentic Flat Stark Black-and-White Official Eyes!
+        let eyeW: CGFloat = 11.4 * unit
+        let eyeH: CGFloat = 13.0 * unit
+        let eyeOutlineW = max(1.6, 2.5 * unit)
 
         if snapshot.state == .dizzy {
-            // Spinning comic spiral eyes (@_@)
-            for (idx, eyeCenter) in [leftEyeCenter, rightEyeCenter].enumerated() {
+            for (idx, eye) in [leftEye, rightEye].enumerated() {
                 drawSpiralEye(
                     in: ctx,
-                    center: eyeCenter,
-                    radius: 6.0 * unit,
+                    center: eye,
+                    radius: 6.2 * unit,
                     phase: CGFloat(snapshot.totalTime * 11.0) * (idx == 0 ? 1 : -1),
                     ink: palette.ink,
-                    lineWidth: max(1.3, 1.8 * unit)
+                    lineWidth: max(1.5, 2.0 * unit)
                 )
             }
         } else if snapshot.state == .nappingOnPad || snapshot.eyeOpenness < 0.25 {
-            // Iconic peaceful closed curved eyes (︶ ︶) like the 粘鼠板 plushie!
-            for eyeCenter in [leftEyeCenter, rightEyeCenter] {
-                let path = CGMutablePath()
-                path.move(to: CGPoint(x: eyeCenter.x - 6.2 * unit, y: eyeCenter.y + 0.5 * unit))
-                path.addQuadCurve(
-                    to: CGPoint(x: eyeCenter.x + 6.2 * unit, y: eyeCenter.y + 0.5 * unit),
-                    control: CGPoint(x: eyeCenter.x, y: eyeCenter.y - 6.0 * unit)
+            // Peaceful official curved closed eyes (︶ ︶)
+            for eye in [leftEye, rightEye] {
+                let p = CGMutablePath()
+                p.move(to: CGPoint(x: eye.x - 6.5 * unit, y: eye.y + 0.5 * unit))
+                p.addQuadCurve(
+                    to: CGPoint(x: eye.x + 6.5 * unit, y: eye.y + 0.5 * unit),
+                    control: CGPoint(x: eye.x, y: eye.y - 6.2 * unit)
                 )
                 ctx.saveGState()
-                ctx.addPath(path)
+                ctx.addPath(p)
                 ctx.setStrokeColor(palette.ink)
-                ctx.setLineWidth(max(1.6, 2.2 * unit))
+                ctx.setLineWidth(max(1.8, 2.7 * unit))
                 ctx.setLineCap(.round)
                 ctx.strokePath()
                 ctx.restoreGState()
             }
+        } else if snapshot.state == .startleWake || snapshot.state == .sprint {
+            // Official shocked wide-eyed look (like cle4.png: bold white ring + centered black pupil!)
+            for eye in [leftEye, rightEye] {
+                let r = CGRect(x: eye.x - 6.8 * unit, y: eye.y - 7.0 * unit, width: 13.6 * unit, height: 14.0 * unit)
+                ctx.saveGState()
+                ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+                ctx.fillEllipse(in: r)
+                ctx.setStrokeColor(palette.ink)
+                ctx.setLineWidth(eyeOutlineW)
+                ctx.strokeEllipse(in: r)
+                ctx.setFillColor(palette.ink)
+                ctx.fillEllipse(in: r.insetBy(dx: 2.7 * unit, dy: 2.7 * unit))
+                ctx.restoreGState()
+            }
         } else {
-            // Signature 大鼠 Big Wide Oval Eyes with white crescent on the right/outer side!
+            // SIGNATURE OFFICIAL EYES (avatar.jpg / cle3.png / cle5.png):
+            // Clean pure-white oval with solid flat jet-black pupil covering ~65%,
+            // leaving a crisp stark white crescent on one side — NO anime sparkle dot!
             let clampedOpen = max(0.25, snapshot.eyeOpenness)
-            for eyeCenter in [leftEyeCenter, rightEyeCenter] {
+            for eye in [leftEye, rightEye] {
                 let h = eyeH * clampedOpen
-                let eyeRect = CGRect(x: eyeCenter.x - eyeW * 0.5, y: eyeCenter.y - h * 0.5, width: eyeW, height: h)
+                let rect = CGRect(x: eye.x - eyeW * 0.5, y: eye.y - h * 0.5, width: eyeW, height: h)
 
                 ctx.saveGState()
-                // White base sclera
-                ctx.setFillColor(CGColor(srgbRed: 0.99, green: 0.99, blue: 1.0, alpha: 1.0))
-                ctx.fillEllipse(in: eyeRect)
+                ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+                ctx.fillEllipse(in: rect)
 
-                // Clip inside eye for the huge signature dark pupil shifted slightly left, leaving white crescent on right
                 ctx.saveGState()
-                ctx.addEllipse(in: eyeRect)
+                ctx.addEllipse(in: rect)
                 ctx.clip()
 
-                let pupilShiftX = (-1.6 + localGazeX * 1.4) * unit
-                let pupilShiftY = (localGazeY * 1.1) * unit
-                let pupilW = eyeW * 0.84
-                let pupilH = h * 0.88
+                // Shift solid black half-moon toward the cursor gaze (defaults right like avatar.jpg!)
+                let dirX: CGFloat = (localGazeX >= -0.15) ? 1.0 : -1.0
+                let shiftX = (dirX * 2.4 + localGazeX * 1.1) * unit
+                let shiftY = (localGazeY * 1.2) * unit
                 let pupilRect = CGRect(
-                    x: eyeCenter.x - pupilW * 0.5 + pupilShiftX,
-                    y: eyeCenter.y - pupilH * 0.5 + pupilShiftY,
-                    width: pupilW,
-                    height: pupilH
+                    x: eye.x - eyeW * 0.48 + shiftX,
+                    y: eye.y - h * 0.52 + shiftY,
+                    width: eyeW * 0.96,
+                    height: h * 1.04
                 )
                 ctx.setFillColor(palette.ink)
                 ctx.fillEllipse(in: pupilRect)
-
-                // Tiny bright innocent catchlight dot
-                let glintRect = CGRect(
-                    x: eyeCenter.x - 1.2 * unit + pupilShiftX * 0.5,
-                    y: eyeCenter.y + 1.8 * unit + pupilShiftY * 0.5,
-                    width: 2.3 * unit,
-                    height: 2.3 * unit
-                )
-                ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.92))
-                ctx.fillEllipse(in: glintRect)
-
-                // Overworked slightly droopy upper eyelid when eyeBagIntensity is high
-                if config.eyeBagIntensity > 0.72 && snapshot.state != .sprint && snapshot.state != .startleWake {
-                    let droopH = CGFloat(config.eyeBagIntensity - 0.72) * 10.0 * unit
-                    ctx.setFillColor(palette.body)
-                    ctx.fill(CGRect(x: eyeRect.minX - 2, y: eyeRect.maxY - droopH, width: eyeRect.width + 4, height: droopH + 2))
-                }
-
                 ctx.restoreGState()
 
-                // Crisp ink eye outline
                 ctx.setStrokeColor(palette.ink)
-                ctx.setLineWidth(max(1.3, 1.85 * unit))
-                ctx.strokeEllipse(in: eyeRect)
+                ctx.setLineWidth(eyeOutlineW)
+                ctx.strokeEllipse(in: rect)
                 ctx.restoreGState()
             }
         }
 
-        // 3. Cute Tiny Arched Eyebrows
-        let browYOffset: CGFloat = (snapshot.state == .startleWake || snapshot.state == .sprint) ? 11.5 * unit : 9.8 * unit
-        for (idx, eyeCenter) in [leftEyeCenter, rightEyeCenter].enumerated() {
-            let slant: CGFloat = (config.eyeBagIntensity > 0.75 && snapshot.state != .nappingOnPad) ? (idx == 0 ? -1.4 : 1.4) * unit : 0
-            let browPath = CGMutablePath()
-            browPath.move(to: CGPoint(x: eyeCenter.x - 3.6 * unit, y: eyeCenter.y + browYOffset - slant))
-            browPath.addQuadCurve(
-                to: CGPoint(x: eyeCenter.x + 3.6 * unit, y: eyeCenter.y + browYOffset + slant),
-                control: CGPoint(x: eyeCenter.x, y: eyeCenter.y + browYOffset + 2.3 * unit)
+        // 2. Tiny Bold Curved Eyebrows (︵ ︵) right above eyes (exact official detail!)
+        let browLift: CGFloat = (snapshot.state == .startleWake || snapshot.state == .sprint) ? 11.8 * unit : 10.2 * unit
+        for eye in [leftEye, rightEye] {
+            let bp = CGMutablePath()
+            bp.move(to: CGPoint(x: eye.x - 3.6 * unit, y: eye.y + browLift))
+            bp.addQuadCurve(
+                to: CGPoint(x: eye.x + 3.6 * unit, y: eye.y + browLift),
+                control: CGPoint(x: eye.x, y: eye.y + browLift + 2.8 * unit)
             )
             ctx.saveGState()
-            ctx.addPath(browPath)
+            ctx.addPath(bp)
             ctx.setStrokeColor(palette.ink)
-            ctx.setLineWidth(max(1.2, 1.65 * unit))
+            ctx.setLineWidth(max(1.5, 2.3 * unit))
             ctx.setLineCap(.round)
             ctx.strokePath()
             ctx.restoreGState()
         }
 
-        // 4. Tiny Round Pink Nose right between/below the eyes (signature 大鼠 placement!)
-        let noseCenter = CGPoint(x: faceCenterX - 0.5 * unit, y: faceCenterY - 0.8 * unit)
-        let noseRect = CGRect(x: noseCenter.x - 3.4 * unit, y: noseCenter.y - 2.9 * unit, width: 6.8 * unit, height: 5.8 * unit)
+        // 3. SIGNATURE OFFICIAL PINK NOSE + CURVED `<` SNOUT BRIDGE (avatar.jpg & cle3.png!)
+        let noseCenter = CGPoint(x: fx - 1.0 * unit, y: fy - 3.2 * unit)
         ctx.saveGState()
+        // Curved snout-bridge stroke right next to / wrapping the inner side of the nose
+        let snout = CGMutablePath()
+        snout.move(to: CGPoint(x: noseCenter.x + 6.8 * unit, y: noseCenter.y + 1.8 * unit))
+        snout.addQuadCurve(
+            to: CGPoint(x: noseCenter.x + 0.5 * unit, y: noseCenter.y - 1.8 * unit),
+            control: CGPoint(x: noseCenter.x + 2.8 * unit, y: noseCenter.y + 1.4 * unit)
+        )
+        snout.addQuadCurve(
+            to: CGPoint(x: noseCenter.x + 4.8 * unit, y: noseCenter.y - 4.8 * unit),
+            control: CGPoint(x: noseCenter.x + 1.8 * unit, y: noseCenter.y - 4.2 * unit)
+        )
+        ctx.addPath(snout)
+        ctx.setStrokeColor(palette.ink)
+        ctx.setLineWidth(max(1.5, 2.3 * unit))
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        ctx.strokePath()
+
+        let noseRect = CGRect(x: noseCenter.x - 3.8 * unit, y: noseCenter.y - 3.1 * unit, width: 7.6 * unit, height: 6.2 * unit)
         ctx.setFillColor(palette.nosePink)
         ctx.fillEllipse(in: noseRect)
         ctx.setStrokeColor(palette.ink)
-        ctx.setLineWidth(max(1.1, 1.6 * unit))
+        ctx.setLineWidth(max(1.5, 2.3 * unit))
         ctx.strokeEllipse(in: noseRect)
-
-        // Tiny signature nose bridge tick
-        ctx.move(to: CGPoint(x: noseCenter.x + 3.3 * unit, y: noseCenter.y))
-        ctx.addLine(to: CGPoint(x: noseCenter.x + 5.6 * unit, y: noseCenter.y + 0.5 * unit))
-        ctx.setLineCap(.round)
-        ctx.strokePath()
         ctx.restoreGState()
 
-        // 5. Cheek Whiskers (double short ticks `=` on each cheek, cleanly clear of eye-bags)
+        // 4. SIGNATURE CHEEK WHISKER DOTS (`:`) on both outer cheeks!
         ctx.saveGState()
         ctx.setStrokeColor(palette.ink)
-        ctx.setLineWidth(max(1.1, 1.55 * unit))
+        ctx.setLineWidth(max(1.6, 2.35 * unit))
         ctx.setLineCap(.round)
-        let whiskerY = faceCenterY - 2.6 * unit
-        // Left cheek
-        ctx.move(to: CGPoint(x: faceCenterX - 27.5 * unit, y: whiskerY + 1.6 * unit))
-        ctx.addLine(to: CGPoint(x: faceCenterX - 23.2 * unit, y: whiskerY + 2.3 * unit))
-        ctx.move(to: CGPoint(x: faceCenterX - 27.8 * unit, y: whiskerY - 1.7 * unit))
-        ctx.addLine(to: CGPoint(x: faceCenterX - 23.5 * unit, y: whiskerY - 1.0 * unit))
-        // Right cheek
-        ctx.move(to: CGPoint(x: faceCenterX + 22.4 * unit, y: whiskerY + 2.3 * unit))
-        ctx.addLine(to: CGPoint(x: faceCenterX + 26.7 * unit, y: whiskerY + 1.6 * unit))
-        ctx.move(to: CGPoint(x: faceCenterX + 22.7 * unit, y: whiskerY - 1.0 * unit))
-        ctx.addLine(to: CGPoint(x: faceCenterX + 27.0 * unit, y: whiskerY - 1.7 * unit))
+        let wy = fy - 1.5 * unit
+        // Left cheek double short tick/dots
+        ctx.move(to: CGPoint(x: fx - 24.5 * unit, y: wy + 2.2 * unit))
+        ctx.addLine(to: CGPoint(x: fx - 22.8 * unit, y: wy + 1.8 * unit))
+        ctx.move(to: CGPoint(x: fx - 25.0 * unit, y: wy - 1.6 * unit))
+        ctx.addLine(to: CGPoint(x: fx - 23.2 * unit, y: wy - 2.0 * unit))
+        // Right cheek double short tick/dots
+        ctx.move(to: CGPoint(x: fx + 22.5 * unit, y: wy + 2.2 * unit))
+        ctx.addLine(to: CGPoint(x: fx + 24.2 * unit, y: wy + 1.8 * unit))
+        ctx.move(to: CGPoint(x: fx + 22.8 * unit, y: wy - 1.6 * unit))
+        ctx.addLine(to: CGPoint(x: fx + 24.6 * unit, y: wy - 2.0 * unit))
         ctx.strokePath()
         ctx.restoreGState()
 
-        // 6. Signature Mouth + Adorable White Buck Tooth (门牙)!
-        let mouthCenter = CGPoint(x: faceCenterX - 0.2 * unit, y: faceCenterY - 11.5 * unit)
+        // 5. OFFICIAL EXPRESSIVE MOUTH + WHITE BUCK TOOTH!
+        let mouthCenter = CGPoint(x: fx + 0.5 * unit, y: fy - 13.5 * unit)
         ctx.saveGState()
-        if snapshot.state == .startleWake || snapshot.state == .sprint {
-            // Surprised cute 'O' mouth with tiny buck tooth
-            let oRect = CGRect(x: mouthCenter.x - 4.2 * unit, y: mouthCenter.y - 4.0 * unit, width: 8.4 * unit, height: 8.0 * unit)
-            ctx.setFillColor(CGColor(srgbRed: 0.78, green: 0.34, blue: 0.42, alpha: 1.0))
-            ctx.fillEllipse(in: oRect)
-            ctx.setStrokeColor(palette.ink)
-            ctx.setLineWidth(max(1.2, 1.8 * unit))
-            ctx.strokeEllipse(in: oRect)
-        } else if snapshot.state == .sippingCoffee {
-            // Small focused sipping 'o' mouth
-            let oRect = CGRect(x: mouthCenter.x - 2.6 * unit, y: mouthCenter.y - 2.4 * unit, width: 5.2 * unit, height: 4.8 * unit)
-            ctx.setFillColor(palette.ink)
-            ctx.fillEllipse(in: oRect)
-        } else if snapshot.state == .pancake || snapshot.state == .dizzy {
-            // Wavy dazed squiggle mouth
+        if snapshot.state == .dizzy || snapshot.state == .pancake {
+            // Dazed squiggle mouth
             let wave = CGMutablePath()
             wave.move(to: CGPoint(x: mouthCenter.x - 8 * unit, y: mouthCenter.y))
             wave.addCurve(
@@ -629,171 +665,136 @@ public final class DashuRenderer: @unchecked Sendable {
             )
             ctx.addPath(wave)
             ctx.setStrokeColor(palette.ink)
-            ctx.setLineWidth(max(1.3, 1.8 * unit))
+            ctx.setLineWidth(max(1.6, 2.4 * unit))
             ctx.setLineCap(.round)
             ctx.strokePath()
-        } else {
-            // Iconic curved smile with cute little white rectangular buck tooth peeking out!
-            let toothRect = CGRect(
-                x: mouthCenter.x - 3.6 * unit,
-                y: mouthCenter.y - 6.6 * unit,
-                width: 7.2 * unit,
-                height: 5.6 * unit
-            )
-            let toothPath = CGPath(roundedRect: toothRect, cornerWidth: 1.6 * unit, cornerHeight: 1.6 * unit, transform: nil)
+        } else if snapshot.state == .idleSit || snapshot.state == .nappingOnPad {
+            // Classic calm cle3.png smile with iconic cute white square buck tooth below!
+            let toothRect = CGRect(x: mouthCenter.x - 3.6 * unit, y: mouthCenter.y - 6.0 * unit, width: 7.2 * unit, height: 5.5 * unit)
+            let toothPath = CGPath(roundedRect: toothRect, cornerWidth: 1.5 * unit, cornerHeight: 1.5 * unit, transform: nil)
             ctx.addPath(toothPath)
             ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
             ctx.fillPath()
             ctx.addPath(toothPath)
             ctx.setStrokeColor(palette.ink)
-            ctx.setLineWidth(max(1.1, 1.65 * unit))
+            ctx.setLineWidth(max(1.5, 2.2 * unit))
             ctx.strokePath()
 
-            // Subtle middle tooth divider line
-            ctx.move(to: CGPoint(x: mouthCenter.x, y: toothRect.minY + 0.5 * unit))
-            ctx.addLine(to: CGPoint(x: mouthCenter.x, y: toothRect.maxY - 0.5 * unit))
-            ctx.setLineWidth(max(0.9, 1.1 * unit))
-            ctx.strokePath()
-
-            // Curved smile line over the tooth
             let smile = CGMutablePath()
-            smile.move(to: CGPoint(x: mouthCenter.x - 9.5 * unit, y: mouthCenter.y + 2.0 * unit))
+            smile.move(to: CGPoint(x: mouthCenter.x - 8.8 * unit, y: mouthCenter.y + 2.2 * unit))
             smile.addQuadCurve(
-                to: CGPoint(x: mouthCenter.x + 9.5 * unit, y: mouthCenter.y + 2.0 * unit),
-                control: CGPoint(x: mouthCenter.x, y: mouthCenter.y - 5.2 * unit)
+                to: CGPoint(x: mouthCenter.x + 8.8 * unit, y: mouthCenter.y + 2.2 * unit),
+                control: CGPoint(x: mouthCenter.x, y: mouthCenter.y - 4.2 * unit)
             )
             ctx.addPath(smile)
             ctx.setStrokeColor(palette.ink)
-            ctx.setLineWidth(max(1.4, 2.05 * unit))
+            ctx.setLineWidth(max(1.7, 2.6 * unit))
             ctx.setLineCap(.round)
+            ctx.strokePath()
+        } else {
+            // Official happy/excited OPEN MAROON LAUGHING MOUTH (avatar.jpg / cle5.png / cle9.png!)
+            // with crisp white buck tooth at top & coral-pink tongue at bottom!
+            let mPath = CGMutablePath()
+            mPath.move(to: CGPoint(x: mouthCenter.x - 8.5 * unit, y: mouthCenter.y + 3.5 * unit))
+            mPath.addQuadCurve(
+                to: CGPoint(x: mouthCenter.x + 9.2 * unit, y: mouthCenter.y + 4.8 * unit),
+                control: CGPoint(x: mouthCenter.x + 0.5 * unit, y: mouthCenter.y + 0.5 * unit)
+            )
+            mPath.addCurve(
+                to: CGPoint(x: mouthCenter.x - 8.5 * unit, y: mouthCenter.y + 3.5 * unit),
+                control1: CGPoint(x: mouthCenter.x + 8.0 * unit, y: mouthCenter.y - 10.5 * unit),
+                control2: CGPoint(x: mouthCenter.x - 6.5 * unit, y: mouthCenter.y - 10.5 * unit)
+            )
+            mPath.closeSubpath()
+
+            ctx.addPath(mPath)
+            ctx.setFillColor(palette.mouthDark)
+            ctx.fillPath()
+
+            // Clip inside mouth for white buck tooth + pink tongue
+            ctx.saveGState()
+            ctx.addPath(mPath)
+            ctx.clip()
+
+            // Cute pink tongue at bottom of mouth
+            let tongueRect = CGRect(x: mouthCenter.x - 5.2 * unit, y: mouthCenter.y - 9.2 * unit, width: 10.4 * unit, height: 6.4 * unit)
+            ctx.setFillColor(palette.tonguePink)
+            ctx.fillEllipse(in: tongueRect)
+            ctx.setStrokeColor(palette.ink)
+            ctx.setLineWidth(max(1.2, 1.8 * unit))
+            ctx.strokeEllipse(in: tongueRect)
+
+            // Crisp white square buck tooth hanging from upper lip
+            let toothRect = CGRect(x: mouthCenter.x - 3.3 * unit, y: mouthCenter.y - 2.0 * unit, width: 6.6 * unit, height: 5.4 * unit)
+            ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+            ctx.fill(toothRect)
+            ctx.setStrokeColor(palette.ink)
+            ctx.setLineWidth(max(1.2, 1.8 * unit))
+            ctx.stroke(toothRect)
+            ctx.restoreGState()
+
+            // Bold comic outline around open mouth
+            ctx.addPath(mPath)
+            ctx.setStrokeColor(palette.ink)
+            ctx.setLineWidth(max(1.6, 2.4 * unit))
+            ctx.setLineJoin(.round)
             ctx.strokePath()
         }
         ctx.restoreGState()
     }
 
-    private func drawFrontPawsAndProps(
+    // MARK: - Official Bright-Orange「老鼠药」Carton / Cup (avatar.jpg & cle5.png!)
+
+    private func drawOfficialRatPoisonBox(
         in ctx: CGContext,
         unit: CGFloat,
         snapshot: DashuAnimationSnapshot,
         palette: Palette,
-        lineWidth: CGFloat,
-        config: DashuRenderConfig
+        inkWidth: CGFloat
     ) {
-        if snapshot.state == .sippingCoffee {
-            // Draw Dashu's signature "鼠界冰美式 / 老鼠药" iced coffee cup right in front!
-            drawIcedCoffeeProp(in: ctx, unit: unit, snapshot: snapshot, palette: palette, lineWidth: lineWidth)
-            // Two little paws hugging the outer sides of the cup clearly
-            drawPaw(in: ctx, center: CGPoint(x: -13 * unit, y: -20 * unit), size: CGSize(width: 11.5 * unit, height: 9.5 * unit), angle: 0.35, palette: palette, lineWidth: lineWidth, showPad: false)
-            drawPaw(in: ctx, center: CGPoint(x: 19 * unit, y: -20 * unit), size: CGSize(width: 11.5 * unit, height: 9.5 * unit), angle: -0.35, palette: palette, lineWidth: lineWidth, showPad: false)
-            return
-        }
+        let bob = CGFloat(sin(snapshot.totalTime * 4.5)) * 1.6 * unit
+        let bx: CGFloat = -40 * unit
+        let by: CGFloat = -17 * unit + bob
+        let outline = max(1.6, inkWidth * 0.85)
 
-        if snapshot.state == .nappingOnPad {
-            // Paws tucked peacefully forward on the sticky trap
-            drawPaw(in: ctx, center: CGPoint(x: -22 * unit, y: -20 * unit), size: CGSize(width: 13 * unit, height: 9.5 * unit), angle: 0.25, palette: palette, lineWidth: lineWidth, showPad: false)
-            drawPaw(in: ctx, center: CGPoint(x: 22 * unit, y: -20 * unit), size: CGSize(width: 13 * unit, height: 9.5 * unit), angle: -0.25, palette: palette, lineWidth: lineWidth, showPad: false)
-            return
-        }
-
-        if snapshot.state == .swatLeft || snapshot.state == .swatRight || snapshot.state == .swatBoth {
-            let reach = sin(snapshot.swatProgress * .pi)
-            let leftReach = (snapshot.swatSide <= 0) ? reach : 0
-            let rightReach = (snapshot.swatSide >= 0) ? reach : 0
-
-            drawPaw(
-                in: ctx,
-                center: CGPoint(x: (-22 - leftReach * 8) * unit, y: (-16 + leftReach * 16) * unit),
-                size: CGSize(width: 14 * unit, height: 11 * unit),
-                angle: 0.4 + leftReach * 0.65,
-                palette: palette,
-                lineWidth: lineWidth,
-                showPad: leftReach > 0.2
-            )
-            drawPaw(
-                in: ctx,
-                center: CGPoint(x: (22 + rightReach * 14) * unit, y: (-16 + rightReach * 18) * unit),
-                size: CGSize(width: 14 * unit, height: 11 * unit),
-                angle: -0.4 - rightReach * 0.75,
-                palette: palette,
-                lineWidth: lineWidth,
-                showPad: rightReach > 0.2
-            )
-            return
-        }
-
-        if snapshot.state == .dragHold {
-            // Both front paws outstretched gripping forward!
-            let jitter = CGFloat(sin(snapshot.totalTime * 26.0)) * 1.6 * unit
-            drawPaw(
-                in: ctx,
-                center: CGPoint(x: 24 * unit, y: -6 * unit + jitter),
-                size: CGSize(width: 14 * unit, height: 10 * unit),
-                angle: -0.2,
-                palette: palette,
-                lineWidth: lineWidth,
-                showPad: true
-            )
-            drawPaw(
-                in: ctx,
-                center: CGPoint(x: 29 * unit, y: -15 * unit - jitter),
-                size: CGSize(width: 14 * unit, height: 10 * unit),
-                angle: -0.1,
-                palette: palette,
-                lineWidth: lineWidth,
-                showPad: true
-            )
-            return
-        }
-
-        // Standard idle / walking paws
-        let isMoving = snapshot.state == .walk || snapshot.state == .sprint || snapshot.state == .chasingToy
-        let swing = isMoving ? CGFloat(sin(snapshot.walkPhase)) * 6.5 * unit : 0
-
-        drawPaw(
-            in: ctx,
-            center: CGPoint(x: -22 * unit - swing * 0.6, y: -20 * unit + abs(swing) * 0.35),
-            size: CGSize(width: 13.5 * unit, height: 10 * unit),
-            angle: 0.25,
-            palette: palette,
-            lineWidth: lineWidth,
-            showPad: false
-        )
-        drawPaw(
-            in: ctx,
-            center: CGPoint(x: 22 * unit + swing * 0.6, y: -20 * unit + abs(swing) * 0.35),
-            size: CGSize(width: 13.5 * unit, height: 10 * unit),
-            angle: -0.25,
-            palette: palette,
-            lineWidth: lineWidth,
-            showPad: false
-        )
-    }
-
-    private func drawPaw(
-        in ctx: CGContext,
-        center: CGPoint,
-        size: CGSize,
-        angle: CGFloat,
-        palette: Palette,
-        lineWidth: CGFloat,
-        showPad: Bool
-    ) {
         ctx.saveGState()
-        ctx.translateBy(x: center.x, y: center.y)
-        ctx.rotate(by: angle)
-        let rect = CGRect(x: -size.width * 0.5, y: -size.height * 0.5, width: size.width, height: size.height)
-        ctx.setFillColor(palette.body)
-        ctx.fillEllipse(in: rect)
-        if lineWidth > 0 {
-            ctx.setStrokeColor(palette.ink)
-            ctx.setLineWidth(lineWidth)
-            ctx.strokeEllipse(in: rect)
+        ctx.translateBy(x: bx, y: by)
+        ctx.rotate(by: 0.08)
+
+        // White bent straw popping out of the top
+        let straw = CGMutablePath()
+        straw.move(to: CGPoint(x: -2 * unit, y: 17 * unit))
+        straw.addLine(to: CGPoint(x: -3 * unit, y: 27 * unit))
+        straw.addLine(to: CGPoint(x: 7 * unit, y: 30 * unit))
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        ctx.addPath(straw)
+        ctx.setStrokeColor(palette.ink)
+        ctx.setLineWidth(6.2 * unit)
+        ctx.strokePath()
+        ctx.addPath(straw)
+        ctx.setStrokeColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        ctx.setLineWidth(3.0 * unit)
+        ctx.strokePath()
+
+        // Bright orange rectangular drink box
+        let boxRect = CGRect(x: -13.0 * unit, y: -18 * unit, width: 26 * unit, height: 36 * unit)
+        let boxPath = CGPath(roundedRect: boxRect, cornerWidth: 3.8 * unit, cornerHeight: 3.8 * unit, transform: nil)
+        ctx.addPath(boxPath)
+        ctx.setFillColor(palette.poisonOrange)
+        ctx.fillPath()
+        ctx.addPath(boxPath)
+        ctx.setStrokeColor(palette.ink)
+        ctx.setLineWidth(outline)
+        ctx.strokePath()
+
+        // Vertical bold black Chinese text "老 / 鼠 / 药" (exact avatar.jpg!)
+        let chars = ["老", "鼠", "药"]
+        for (i, ch) in chars.enumerated() {
+            let cy = (10.5 - CGFloat(i) * 10.5) * unit
+            drawLabel(ch, at: CGPoint(x: 0, y: cy), fontSize: 9.8 * unit, color: NSColor(calibratedWhite: 0.07, alpha: 1.0), in: ctx)
         }
-        if showPad {
-            let padRect = CGRect(x: -size.width * 0.24, y: -size.height * 0.22, width: size.width * 0.48, height: size.height * 0.44)
-            ctx.setFillColor(palette.nosePink)
-            ctx.fillEllipse(in: padRect)
-        }
+
         ctx.restoreGState()
     }
 
@@ -802,101 +803,81 @@ public final class DashuRenderer: @unchecked Sendable {
     private func drawRolledBallDashu(
         in ctx: CGContext,
         unit: CGFloat,
-        snapshot: DashuAnimationSnapshot,
         palette: Palette,
-        lineWidth: CGFloat,
-        config: DashuRenderConfig
+        inkWidth: CGFloat
     ) {
-        // Wrapped tail arc around the rolling ball
-        ctx.saveGState()
-        let tailArc = CGMutablePath()
-        tailArc.addArc(center: .zero, radius: 33 * unit, startAngle: 0.4, endAngle: 2.3, clockwise: false)
-        ctx.addPath(tailArc)
-        ctx.setStrokeColor(palette.ink)
-        ctx.setLineWidth(6.0 * unit)
-        ctx.setLineCap(.round)
-        ctx.strokePath()
-        ctx.addPath(tailArc)
-        ctx.setStrokeColor(palette.tailColor)
-        ctx.setLineWidth(3.8 * unit)
-        ctx.strokePath()
-        ctx.restoreGState()
+        let leftEar = CGRect(x: -26 * unit, y: 15 * unit, width: 20 * unit, height: 19 * unit)
+        let rightEar = CGRect(x: 6 * unit, y: 15 * unit, width: 20 * unit, height: 19 * unit)
+        let ballRect = CGRect(x: -31 * unit, y: -30 * unit, width: 62 * unit, height: 60 * unit)
 
-        // Tucked little ears
-        for sign: CGFloat in [-1, 1] {
-            let r = CGRect(x: sign * 18 * unit - 10 * unit, y: 18 * unit, width: 20 * unit, height: 18 * unit)
-            ctx.setFillColor(palette.body)
-            ctx.fillEllipse(in: r)
-            if lineWidth > 0 {
-                ctx.setStrokeColor(palette.ink)
-                ctx.setLineWidth(lineWidth)
-                ctx.strokeEllipse(in: r)
-            }
-            ctx.setFillColor(palette.earInner)
-            ctx.fillEllipse(in: r.insetBy(dx: 5 * unit, dy: 4.5 * unit))
-        }
-
-        // Chubby curled gray ball
-        let ballRect = CGRect(x: -31 * unit, y: -31 * unit, width: 62 * unit, height: 62 * unit)
-        ctx.setFillColor(palette.body)
-        ctx.fillEllipse(in: ballRect)
-        if config.enableShading {
+        // Two-pass seamless outline + fill
+        if inkWidth > 0 {
             ctx.saveGState()
-            ctx.addEllipse(in: ballRect)
-            ctx.clip()
-            ctx.setFillColor(palette.bodyHighlight)
-            ctx.fillEllipse(in: CGRect(x: -22 * unit, y: 4 * unit, width: 44 * unit, height: 24 * unit))
+            ctx.setStrokeColor(palette.ink)
+            ctx.setLineWidth(inkWidth * 2.0)
+            ctx.strokeEllipse(in: leftEar)
+            ctx.strokeEllipse(in: rightEar)
+            ctx.strokeEllipse(in: ballRect)
             ctx.restoreGState()
         }
-        if lineWidth > 0 {
-            ctx.setStrokeColor(palette.ink)
-            ctx.setLineWidth(lineWidth)
-            ctx.strokeEllipse(in: ballRect)
+
+        ctx.setFillColor(palette.body)
+        ctx.fillEllipse(in: leftEar)
+        ctx.fillEllipse(in: rightEar)
+        ctx.fillEllipse(in: ballRect)
+
+        // Thick-outlined pink inner ears
+        for ear in [leftEar, rightEar] {
+            let inner = ear.insetBy(dx: 5.0 * unit, dy: 5.0 * unit)
+            ctx.setFillColor(palette.earPink)
+            ctx.fillEllipse(in: inner)
+            if inkWidth > 0 {
+                ctx.setStrokeColor(palette.ink)
+                ctx.setLineWidth(max(1.4, inkWidth * 0.78))
+                ctx.strokeEllipse(in: inner)
+            }
         }
 
-        // Cute squished eyes (> <) while rolling!
+        // Cute squished eyes (> <) + pink nose while rolling!
         ctx.saveGState()
         ctx.setStrokeColor(palette.ink)
-        ctx.setLineWidth(max(1.5, 2.0 * unit))
+        ctx.setLineWidth(max(1.8, 2.5 * unit))
         ctx.setLineCap(.round)
         ctx.setLineJoin(.round)
-        // Left '>'
         ctx.move(to: CGPoint(x: -14 * unit, y: 7 * unit))
         ctx.addLine(to: CGPoint(x: -7 * unit, y: 3 * unit))
         ctx.addLine(to: CGPoint(x: -14 * unit, y: -1 * unit))
-        // Right '<'
         ctx.move(to: CGPoint(x: 14 * unit, y: 7 * unit))
         ctx.addLine(to: CGPoint(x: 7 * unit, y: 3 * unit))
         ctx.addLine(to: CGPoint(x: 14 * unit, y: -1 * unit))
         ctx.strokePath()
 
-        // Pink nose dot
+        let nose = CGRect(x: -3.5 * unit, y: -7 * unit, width: 7 * unit, height: 5.8 * unit)
         ctx.setFillColor(palette.nosePink)
-        ctx.fillEllipse(in: CGRect(x: -3 * unit, y: -6 * unit, width: 6 * unit, height: 5 * unit))
+        ctx.fillEllipse(in: nose)
+        ctx.setLineWidth(max(1.4, 2.0 * unit))
+        ctx.strokeEllipse(in: nose)
         ctx.restoreGState()
     }
 
-    // MARK: - Signature Dashu Props
+    // MARK: - Red「粘鼠板」Sleeping Pad
 
-    /// Iconic RED "粘鼠板" (Sticky Rat Trap) sleeping pad!
     private func drawStickyPad(
         in ctx: CGContext,
         center: CGPoint,
         unit: CGFloat,
-        snapshot: DashuAnimationSnapshot,
         config: DashuRenderConfig
     ) {
-        let padW: CGFloat = 108 * unit
-        let padH: CGFloat = 62 * unit
-        let padRect = CGRect(x: center.x - padW * 0.5, y: center.y - 51 * unit, width: padW, height: padH)
-        let ink = CGColor(srgbRed: 0.13, green: 0.13, blue: 0.15, alpha: 1.0)
-        let lineW = config.enableOutline ? max(1.4, 2.1 * unit) : 0
+        let padW: CGFloat = 112 * unit
+        let padH: CGFloat = 66 * unit
+        let padRect = CGRect(x: center.x - padW * 0.5, y: center.y - 44 * unit, width: padW, height: padH)
+        let ink = CGColor(srgbRed: 0.07, green: 0.07, blue: 0.08, alpha: 1.0)
+        let lineW = config.enableOutline ? max(1.8, 2.8 * unit) : 0
 
         ctx.saveGState()
-        // Red cardboard trap base
         let outerPath = CGPath(roundedRect: padRect, cornerWidth: 11 * unit, cornerHeight: 11 * unit, transform: nil)
         ctx.addPath(outerPath)
-        ctx.setFillColor(CGColor(srgbRed: 0.84, green: 0.13, blue: 0.16, alpha: 1.0))
+        ctx.setFillColor(CGColor(srgbRed: 0.85, green: 0.13, blue: 0.16, alpha: 1.0))
         ctx.fillPath()
         if lineW > 0 {
             ctx.addPath(outerPath)
@@ -905,139 +886,70 @@ public final class DashuRenderer: @unchecked Sendable {
             ctx.strokePath()
         }
 
-        // Cream/yellow sticky glue zone inside (leaving clean room on bottom red border for "粘鼠板")
         let glueRect = CGRect(
             x: padRect.minX + 9 * unit,
-            y: padRect.minY + 14 * unit,
+            y: padRect.minY + 15 * unit,
             width: padRect.width - 18 * unit,
-            height: padRect.height - 22 * unit
+            height: padRect.height - 23 * unit
         )
         let gluePath = CGPath(roundedRect: glueRect, cornerWidth: 7 * unit, cornerHeight: 7 * unit, transform: nil)
         ctx.addPath(gluePath)
-        ctx.setFillColor(CGColor(srgbRed: 0.98, green: 0.89, blue: 0.65, alpha: 1.0))
+        ctx.setFillColor(CGColor(srgbRed: 0.99, green: 0.90, blue: 0.65, alpha: 1.0))
         ctx.fillPath()
         ctx.addPath(gluePath)
-        ctx.setStrokeColor(CGColor(srgbRed: 0.86, green: 0.68, blue: 0.34, alpha: 0.7))
-        ctx.setLineWidth(max(1.0, 1.3 * unit))
+        ctx.setStrokeColor(ink)
+        ctx.setLineWidth(max(1.2, 1.8 * unit))
         ctx.strokePath()
 
-        // Crisp "粘鼠板" label cleanly centered on the bottom red border
-        drawLabel("粘鼠板", at: CGPoint(x: center.x, y: padRect.minY + 6.8 * unit), fontSize: 9.0 * unit, color: .white, in: ctx)
-
+        drawLabel("粘鼠板", at: CGPoint(x: center.x, y: padRect.minY + 7.2 * unit), fontSize: 9.2 * unit, color: .white, in: ctx)
         ctx.restoreGState()
     }
 
-    /// Iconic "鼠界冰美式 / 老鼠药" Iced Coffee Cup!
-    private func drawIcedCoffeeProp(
+    // MARK: - Ground Shadow & Screen-Space Overlays
+
+    private func drawGroundShadow(
         in ctx: CGContext,
+        center: CGPoint,
         unit: CGFloat,
-        snapshot: DashuAnimationSnapshot,
-        palette: Palette,
-        lineWidth: CGFloat
+        snapshot: DashuAnimationSnapshot
     ) {
-        let sipBob = CGFloat(sin(snapshot.totalTime * 5.0)) * 1.5 * unit
-        let cupX: CGFloat = 3 * unit
-        let cupY: CGFloat = -24 * unit + sipBob
-
+        let shadowW: CGFloat = (snapshot.state == .pancake ? 104 : (snapshot.state == .nappingOnPad ? 110 : 62)) * unit
+        let shadowH: CGFloat = 12 * unit
+        let rect = CGRect(x: center.x - shadowW * 0.5, y: center.y - 43 * unit, width: shadowW, height: shadowH)
         ctx.saveGState()
-        // Straw curving up to Dashu's mouth
-        let straw = CGMutablePath()
-        straw.move(to: CGPoint(x: cupX + 1 * unit, y: cupY + 12 * unit))
-        straw.addLine(to: CGPoint(x: cupX + 1 * unit, y: cupY + 21 * unit))
-        straw.addLine(to: CGPoint(x: cupX - 3.5 * unit, y: cupY + 23.5 * unit))
-        ctx.addPath(straw)
-        ctx.setStrokeColor(palette.ink)
-        ctx.setLineWidth(max(1.6, 2.3 * unit))
-        ctx.setLineCap(.round)
-        ctx.setLineJoin(.round)
-        ctx.strokePath()
-
-        // Cup trapezoid body
-        let cupPath = CGMutablePath()
-        cupPath.move(to: CGPoint(x: cupX - 9 * unit, y: cupY + 12 * unit))
-        cupPath.addLine(to: CGPoint(x: cupX + 9 * unit, y: cupY + 12 * unit))
-        cupPath.addLine(to: CGPoint(x: cupX + 6.5 * unit, y: cupY - 11 * unit))
-        cupPath.addLine(to: CGPoint(x: cupX - 6.5 * unit, y: cupY - 11 * unit))
-        cupPath.closeSubpath()
-
-        ctx.addPath(cupPath)
-        ctx.setFillColor(CGColor(srgbRed: 0.24, green: 0.14, blue: 0.09, alpha: 0.96))
-        ctx.fillPath()
-
-        // Tiny ice cubes floating at the top of the iced americano
-        ctx.setFillColor(CGColor(srgbRed: 0.85, green: 0.92, blue: 0.96, alpha: 0.65))
-        ctx.fill(CGRect(x: cupX - 5.5 * unit, y: cupY + 5.5 * unit, width: 4.5 * unit, height: 4.5 * unit))
-        ctx.fill(CGRect(x: cupX + 1.0 * unit, y: cupY + 6.2 * unit, width: 4.2 * unit, height: 4.2 * unit))
-
-        // White sleeve band on the cup
-        let sleeveRect = CGRect(x: cupX - 7.6 * unit, y: cupY - 5.0 * unit, width: 15.2 * unit, height: 8.5 * unit)
-        ctx.setFillColor(CGColor(srgbRed: 0.98, green: 0.96, blue: 0.90, alpha: 1.0))
-        ctx.fill(sleeveRect)
-
-        if lineWidth > 0 {
-            ctx.addPath(cupPath)
-            ctx.setStrokeColor(palette.ink)
-            ctx.setLineWidth(max(1.2, lineWidth * 0.82))
-            ctx.setLineJoin(.round)
-            ctx.strokePath()
-        }
-
-        // Lid rim
-        let lidRect = CGRect(x: cupX - 10.5 * unit, y: cupY + 10.5 * unit, width: 21 * unit, height: 3.4 * unit)
-        let lidPath = CGPath(roundedRect: lidRect, cornerWidth: 1.6 * unit, cornerHeight: 1.6 * unit, transform: nil)
-        ctx.addPath(lidPath)
-        ctx.setFillColor(CGColor(srgbRed: 0.96, green: 0.97, blue: 0.99, alpha: 0.95))
-        ctx.fillPath()
-        if lineWidth > 0 {
-            ctx.addPath(lidPath)
-            ctx.setStrokeColor(palette.ink)
-            ctx.setLineWidth(max(1.1, lineWidth * 0.72))
-            ctx.strokePath()
-        }
-
-        // Tiny red label "鼠药" on the sleeve (classic 美叽和大鼠 meme!)
-        drawLabel("鼠药", at: CGPoint(x: cupX, y: cupY - 1.0 * unit), fontSize: 6.2 * unit, color: NSColor(calibratedRed: 0.78, green: 0.14, blue: 0.16, alpha: 1.0), in: ctx)
-
+        ctx.setFillColor(CGColor(srgbRed: 0.06, green: 0.07, blue: 0.11, alpha: 0.15))
+        ctx.fillEllipse(in: rect)
         ctx.restoreGState()
     }
-
-    // MARK: - Screen-Aligned Overlays (Zzz, Dizzy Stars, Speed Sweat)
 
     private func drawScreenSpaceOverlays(
         in ctx: CGContext,
         unit: CGFloat,
-        snapshot: DashuAnimationSnapshot,
-        config: DashuRenderConfig
+        snapshot: DashuAnimationSnapshot
     ) {
         if snapshot.state == .nappingOnPad {
-            // Gently floating Zzz bubbles
             let t = snapshot.totalTime
             for i in 0..<3 {
                 let cycle = (t * 0.55 + Double(i) * 0.33).truncatingRemainder(dividingBy: 1.0)
                 let alpha = CGFloat(sin(cycle * .pi))
-                let x = (24 + CGFloat(cycle) * 18 + CGFloat(sin(cycle * 6)) * 3) * unit
-                let y = (24 + CGFloat(cycle) * 28) * unit
-                let size = (9.0 + CGFloat(cycle) * 5.0) * unit
-                let color = NSColor(calibratedRed: 0.30, green: 0.35, blue: 0.52, alpha: alpha)
-                drawLabel("Z", at: CGPoint(x: x, y: y), fontSize: size, color: color, in: ctx)
+                let x = (28 + CGFloat(cycle) * 18 + CGFloat(sin(cycle * 6)) * 3) * unit
+                let y = (26 + CGFloat(cycle) * 26) * unit
+                let size = (9.5 + CGFloat(cycle) * 5.0) * unit
+                drawLabel("Z", at: CGPoint(x: x, y: y), fontSize: size, color: NSColor(calibratedRed: 0.22, green: 0.28, blue: 0.45, alpha: alpha), in: ctx)
             }
         } else if snapshot.state == .dizzy {
-            // Orbiting golden comic stars
             let t = snapshot.totalTime * 5.5
             for i in 0..<3 {
                 let angle = t + Double(i) * (2.0 * .pi / 3.0)
-                let sx = CGFloat(cos(angle)) * 28 * unit
-                let sy = 40 * unit + CGFloat(sin(angle)) * 8 * unit
-                drawComicStar(in: ctx, center: CGPoint(x: sx, y: sy), radius: 5.5 * unit)
+                let sx = CGFloat(cos(angle)) * 30 * unit
+                let sy = 44 * unit + CGFloat(sin(angle)) * 8 * unit
+                drawComicStar(in: ctx, center: CGPoint(x: sx, y: sy), radius: 5.8 * unit)
             }
         } else if snapshot.state == .pancake {
-            // Tiny blue comic sweat drop + "鼠饼" comedic vibe
-            let dropCenter = CGPoint(x: 34 * unit, y: 12 * unit)
-            drawSweatDrop(in: ctx, at: dropCenter, unit: unit)
-        } else if snapshot.state == .sprint {
-            // Dynamic tiny sweat drop while frantically sprinting
-            let dropCenter = CGPoint(x: -snapshot.facing * 26 * unit, y: 24 * unit)
-            drawSweatDrop(in: ctx, at: dropCenter, unit: unit)
+            drawSweatDrop(in: ctx, at: CGPoint(x: 38 * unit, y: 12 * unit), unit: unit)
+        } else if snapshot.state == .sprint || snapshot.state == .startleWake {
+            // Official cyan teardrop (cle4.png style!)
+            drawSweatDrop(in: ctx, at: CGPoint(x: -snapshot.facing * 26 * unit, y: 26 * unit), unit: unit)
         }
     }
 
@@ -1052,24 +964,18 @@ public final class DashuRenderer: @unchecked Sendable {
         lineWidth: CGFloat
     ) {
         ctx.saveGState()
-        // White backdrop circle
         let bg = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-        ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.96))
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
         ctx.fillEllipse(in: bg)
 
         let path = CGMutablePath()
-        let turns: CGFloat = 2.1
         let steps = 28
         for i in 0...steps {
             let frac = CGFloat(i) / CGFloat(steps)
-            let theta = frac * turns * 2.0 * .pi + phase
-            let r = frac * radius * 0.92
+            let theta = frac * 2.1 * 2.0 * .pi + phase
+            let r = frac * radius * 0.90
             let pt = CGPoint(x: center.x + cos(theta) * r, y: center.y + sin(theta) * r)
-            if i == 0 {
-                path.move(to: pt)
-            } else {
-                path.addLine(to: pt)
-            }
+            if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
         }
         ctx.addPath(path)
         ctx.setStrokeColor(ink)
@@ -1092,57 +998,46 @@ public final class DashuRenderer: @unchecked Sendable {
 
         ctx.saveGState()
         ctx.addPath(path)
-        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.84, blue: 0.24, alpha: 1.0))
+        ctx.setFillColor(CGColor(srgbRed: 1.0, green: 0.85, blue: 0.22, alpha: 1.0))
         ctx.fillPath()
         ctx.addPath(path)
-        ctx.setStrokeColor(CGColor(srgbRed: 0.25, green: 0.18, blue: 0.05, alpha: 0.9))
-        ctx.setLineWidth(max(1.0, radius * 0.22))
+        ctx.setStrokeColor(CGColor(srgbRed: 0.08, green: 0.08, blue: 0.10, alpha: 1.0))
+        ctx.setLineWidth(max(1.2, radius * 0.26))
         ctx.strokePath()
         ctx.restoreGState()
     }
 
     private func drawSweatDrop(in ctx: CGContext, at center: CGPoint, unit: CGFloat) {
         let path = CGMutablePath()
-        path.move(to: CGPoint(x: center.x, y: center.y + 7 * unit))
+        path.move(to: CGPoint(x: center.x, y: center.y + 7.5 * unit))
         path.addCurve(
-            to: CGPoint(x: center.x, y: center.y - 5 * unit),
-            control1: CGPoint(x: center.x + 6 * unit, y: center.y - 1 * unit),
-            control2: CGPoint(x: center.x + 4.5 * unit, y: center.y - 5 * unit)
+            to: CGPoint(x: center.x, y: center.y - 5.5 * unit),
+            control1: CGPoint(x: center.x + 6.5 * unit, y: center.y - 1 * unit),
+            control2: CGPoint(x: center.x + 4.8 * unit, y: center.y - 5.5 * unit)
         )
         path.addCurve(
-            to: CGPoint(x: center.x, y: center.y + 7 * unit),
-            control1: CGPoint(x: center.x - 4.5 * unit, y: center.y - 5 * unit),
-            control2: CGPoint(x: center.x - 6 * unit, y: center.y - 1 * unit)
+            to: CGPoint(x: center.x, y: center.y + 7.5 * unit),
+            control1: CGPoint(x: center.x - 4.8 * unit, y: center.y - 5.5 * unit),
+            control2: CGPoint(x: center.x - 6.5 * unit, y: center.y - 1 * unit)
         )
         path.closeSubpath()
 
         ctx.saveGState()
         ctx.addPath(path)
-        ctx.setFillColor(CGColor(srgbRed: 0.56, green: 0.84, blue: 0.99, alpha: 0.95))
+        ctx.setFillColor(CGColor(srgbRed: 0.53, green: 0.89, blue: 0.99, alpha: 1.0))
         ctx.fillPath()
         ctx.addPath(path)
-        ctx.setStrokeColor(CGColor(srgbRed: 0.13, green: 0.13, blue: 0.15, alpha: 0.85))
-        ctx.setLineWidth(max(1.0, 1.3 * unit))
+        ctx.setStrokeColor(CGColor(srgbRed: 0.07, green: 0.07, blue: 0.08, alpha: 1.0))
+        ctx.setLineWidth(max(1.3, 1.8 * unit))
         ctx.strokePath()
         ctx.restoreGState()
     }
 
-    private func drawLabel(
-        _ text: String,
-        at center: CGPoint,
-        fontSize: CGFloat,
-        color: NSColor,
-        in ctx: CGContext
-    ) {
-        let font = NSFont.systemFont(ofSize: max(5, fontSize), weight: .heavy)
-        let attrs: [NSAttributedString.Key: Any] = [
-            .font: font,
-            .foregroundColor: color
-        ]
-        let attrStr = NSAttributedString(string: text, attributes: attrs)
-        let line = CTLineCreateWithAttributedString(attrStr)
+    private func drawLabel(_ text: String, at center: CGPoint, fontSize: CGFloat, color: NSColor, in ctx: CGContext) {
+        let font = NSFont.systemFont(ofSize: max(5, fontSize), weight: .black)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
         let bounds = CTLineGetBoundsWithOptions(line, .useOpticalBounds)
-
         ctx.saveGState()
         ctx.textMatrix = .identity
         ctx.textPosition = CGPoint(
@@ -1156,13 +1051,9 @@ public final class DashuRenderer: @unchecked Sendable {
     // MARK: - Custom Sprite Fallback
 
     private func loadCustomSprite(path: String) -> CGImage? {
-        if cachedCustomPath == path, let img = cachedCustomImage {
-            return img
-        }
+        if cachedCustomPath == path, let img = cachedCustomImage { return img }
         guard let nsImage = NSImage(contentsOfFile: path),
-              let cg = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-            return nil
-        }
+              let cg = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
         cachedCustomPath = path
         cachedCustomImage = cg
         return cg
@@ -1180,8 +1071,7 @@ public final class DashuRenderer: @unchecked Sendable {
         ctx.translateBy(x: center.x, y: center.y)
         ctx.rotate(by: snapshot.state == .scrollRoll ? snapshot.rollAngle : snapshot.leanAngle)
         ctx.scaleBy(x: snapshot.scaleX * (snapshot.facing >= 0 ? 1 : -1), y: snapshot.scaleY)
-        let rect = CGRect(x: -dim * 0.5, y: -dim * 0.5, width: dim, height: dim)
-        ctx.draw(image, in: rect)
+        ctx.draw(image, in: CGRect(x: -dim * 0.5, y: -dim * 0.5, width: dim, height: dim))
         ctx.restoreGState()
     }
 
@@ -1197,15 +1087,5 @@ public final class DashuRenderer: @unchecked Sendable {
     private func darken(_ c: CGColor, factor: CGFloat) -> CGColor {
         guard let comps = c.components, comps.count >= 3 else { return c }
         return CGColor(srgbRed: comps[0] * factor, green: comps[1] * factor, blue: comps[2] * factor, alpha: c.alpha)
-    }
-
-    private func lighten(_ c: CGColor, factor: CGFloat) -> CGColor {
-        guard let comps = c.components, comps.count >= 3 else { return c }
-        return CGColor(
-            srgbRed: min(1.0, comps[0] * factor),
-            green: min(1.0, comps[1] * factor),
-            blue: min(1.0, comps[2] * factor),
-            alpha: c.alpha
-        )
     }
 }

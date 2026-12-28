@@ -68,7 +68,7 @@ public struct DashuLivePreviewCard: View {
             // Quick pose preview pills
             HStack(spacing: 6) {
                 poseButton(label: settings.language == .zhHans ? "发呆" : "Idle", state: .idleSit)
-                poseButton(label: settings.language == .zhHans ? "冰美式" : "Coffee", state: .sippingCoffee)
+                poseButton(label: settings.language == .zhHans ? "老鼠药" : "Drink", state: .sippingCoffee)
                 poseButton(label: settings.language == .zhHans ? "粘鼠板" : "Nap", state: .nappingOnPad)
                 poseButton(label: settings.language == .zhHans ? "翻滚" : "Roll", state: .scrollRoll)
                 poseButton(label: settings.language == .zhHans ? "鼠饼" : "Pancake", state: .pancake)

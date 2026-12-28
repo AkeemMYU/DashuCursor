@@ -362,6 +362,11 @@ public struct DashuSettingsView: View {
             }
         }
 
+        Text(l10n.creditNote)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .padding(.top, 2)
+
         HStack {
             Button(l10n.resetButton) {
                 settings.resetDefaults()

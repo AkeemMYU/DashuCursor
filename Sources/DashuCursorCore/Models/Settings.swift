@@ -12,37 +12,37 @@ public enum DashuPreset: String, CaseIterable, Codable, Sendable, Identifiable {
 
     public var bodyColorHex: UInt32 {
         switch self {
-        case .classic: return 0xA8ABB2
-        case .overworked: return 0x999CA5
-        case .tipsy: return 0xB3B5BC
-        case .midnight: return 0x7A7E8A
+        case .classic: return 0xBCBEC4
+        case .overworked: return 0xAEB1BA
+        case .tipsy: return 0xC4C6CC
+        case .midnight: return 0x8F93A0
         }
     }
 
     public var bellyColorHex: UInt32 {
         switch self {
-        case .classic: return 0xC6C8CE
-        case .overworked: return 0xB5B7BF
-        case .tipsy: return 0xD2D3D8
-        case .midnight: return 0x989CA8
+        case .classic: return 0xCECFD4
+        case .overworked: return 0xBFC2CA
+        case .tipsy: return 0xD5D7DC
+        case .midnight: return 0xA6AAB5
         }
     }
 
     public var earInnerHex: UInt32 {
         switch self {
-        case .classic: return 0xF29CA6
-        case .overworked: return 0xDF96A0
-        case .tipsy: return 0xFF9EB0
-        case .midnight: return 0xD48A9A
+        case .classic: return 0xF78D99
+        case .overworked: return 0xE68894
+        case .tipsy: return 0xFF94A4
+        case .midnight: return 0xE08492
         }
     }
 
     public var defaultEyeBagIntensity: Double {
         switch self {
-        case .classic: return 0.55
-        case .overworked: return 1.0
-        case .tipsy: return 0.30
-        case .midnight: return 0.85
+        case .classic: return 0.0
+        case .overworked: return 0.85
+        case .tipsy: return 0.0
+        case .midnight: return 0.55
         }
     }
 
@@ -71,8 +71,8 @@ public enum HotspotColorOption: String, CaseIterable, Codable, Sendable, Identif
 
     public var cgColor: CGColor {
         switch self {
-        case .pink: return CGColor(srgbRed: 0.96, green: 0.54, blue: 0.62, alpha: 1.0)
-        case .coral: return CGColor(srgbRed: 0.95, green: 0.38, blue: 0.34, alpha: 1.0)
+        case .pink: return CGColor(srgbRed: 0.97, green: 0.55, blue: 0.60, alpha: 1.0)
+        case .coral: return CGColor(srgbRed: 0.96, green: 0.55, blue: 0.14, alpha: 1.0)
         case .iceBlue: return CGColor(srgbRed: 0.33, green: 0.68, blue: 0.98, alpha: 1.0)
         case .mint: return CGColor(srgbRed: 0.25, green: 0.80, blue: 0.64, alpha: 1.0)
         case .amber: return CGColor(srgbRed: 0.96, green: 0.72, blue: 0.24, alpha: 1.0)
@@ -83,8 +83,8 @@ public enum HotspotColorOption: String, CaseIterable, Codable, Sendable, Identif
 
 public enum DesktopToyKind: String, CaseIterable, Codable, Sendable, Identifiable {
     case none = "none"
-    case ratChips = "ratChips"
     case icedAmericano = "icedAmericano"
+    case ratChips = "ratChips"
     case cheeseBall = "cheeseBall"
 
     public var id: String { rawValue }
@@ -102,7 +102,7 @@ public struct DashuRenderConfig: Equatable, Sendable {
     public var isEnabled: Bool
     public var preset: DashuPreset
     public var size: CGFloat // 48 ... 160 pt
-    public var eyeBagIntensity: Double // 0.0 ... 1.0 ("班味浓度")
+    public var eyeBagIntensity: Double // 0.0 ... 1.0 ("熬夜黑眼圈")
     public var enableShading: Bool
     public var enableOutline: Bool
     public var hideFromScreenshots: Bool
@@ -130,9 +130,9 @@ public struct DashuRenderConfig: Equatable, Sendable {
     public init(
         isEnabled: Bool = true,
         preset: DashuPreset = .classic,
-        size: CGFloat = 86,
-        eyeBagIntensity: Double = 0.65,
-        enableShading: Bool = true,
+        size: CGFloat = 88,
+        eyeBagIntensity: Double = 0.0,
+        enableShading: Bool = false,
         enableOutline: Bool = true,
         hideFromScreenshots: Bool = true,
         shrinkOverMenuBar: Bool = true,
@@ -147,7 +147,7 @@ public struct DashuRenderConfig: Equatable, Sendable {
         enableScrollRoll: Bool = true,
         enableShakeDizzy: Bool = true,
         enableIdleActions: Bool = true,
-        toyKind: DesktopToyKind = .ratChips,
+        toyKind: DesktopToyKind = .icedAmericano,
         soundEnabled: Bool = false,
         soundVolume: Float = 0.45,
         customSpritePath: String? = nil
@@ -181,7 +181,7 @@ public struct DashuRenderConfig: Equatable, Sendable {
 @MainActor
 public final class DashuSettingsStore: ObservableObject {
     private let defaults: UserDefaults
-    private let storageKey = "com.dashucursor.settings.v1"
+    private let storageKey = "com.dashucursor.settings.v2"
 
     private struct Persisted: Codable {
         var isEnabled: Bool
@@ -259,7 +259,6 @@ public final class DashuSettingsStore: ObservableObject {
             self.hotspotStyle = decoded.hotspotStyle
             self.hotspotColor = decoded.hotspotColor
             self.hotspotSize = decoded.hotspotSize
-            // Never boot with hidden system cursor to keep recovery safe
             self.hideSystemCursor = false
             self.enableClickSwat = decoded.enableClickSwat
             self.enableClickRipple = decoded.enableClickRipple

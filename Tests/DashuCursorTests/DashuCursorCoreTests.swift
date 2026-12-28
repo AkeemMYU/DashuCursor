@@ -173,15 +173,15 @@ final class DashuCursorCoreTests: XCTestCase {
         sheetCtx.fill(CGRect(x: 0, y: 0, width: totalW, height: totalH))
 
         let cases: [(String, DashuAnimationSnapshot, DashuRenderConfig)] = [
-            ("Classic Idle", DashuAnimationSnapshot(state: .idleSit, facing: 1, gazeOffset: CGPoint(x: 0.4, y: 0.2)), DashuRenderConfig(preset: .classic, size: 112, eyeBagIntensity: 0.6)),
-            ("Overworked 班味", DashuAnimationSnapshot(state: .idleSit, facing: 1, gazeOffset: CGPoint(x: -0.3, y: 0)), DashuRenderConfig(preset: .overworked, size: 112, eyeBagIntensity: 1.0)),
-            ("Click Swat", DashuAnimationSnapshot(state: .swatRight, facing: 1, swatProgress: 0.5, swatSide: 1), DashuRenderConfig(preset: .classic, size: 112, eyeBagIntensity: 0.6)),
-            ("Sipping 冰美式", DashuAnimationSnapshot(state: .sippingCoffee, totalTime: 1.2, facing: 1), DashuRenderConfig(preset: .classic, size: 112, eyeBagIntensity: 0.7)),
-            ("Nap 粘鼠板", DashuAnimationSnapshot(state: .nappingOnPad, totalTime: 1.5, facing: 1, eyeOpenness: 0), DashuRenderConfig(preset: .classic, size: 112, eyeBagIntensity: 0.65)),
-            ("Scroll Roll", DashuAnimationSnapshot(state: .scrollRoll, facing: 1, rollAngle: 0.5), DashuRenderConfig(preset: .classic, size: 112, eyeBagIntensity: 0.6)),
-            ("Shake Dizzy", DashuAnimationSnapshot(state: .dizzy, totalTime: 0.8, facing: 1, leanAngle: 0.12), DashuRenderConfig(preset: .classic, size: 112, eyeBagIntensity: 0.7)),
-            ("Pancake 鼠饼", DashuAnimationSnapshot(state: .pancake, facing: 1, scaleX: 1.48, scaleY: 0.42), DashuRenderConfig(preset: .classic, size: 112, eyeBagIntensity: 0.65)),
-            ("Tipsy 微醺", DashuAnimationSnapshot(state: .walk, facing: 1, walkPhase: 1.1), DashuRenderConfig(preset: .tipsy, size: 112, eyeBagIntensity: 0.25))
+            ("Classic Idle", DashuAnimationSnapshot(state: .idleSit, facing: 1, gazeOffset: CGPoint(x: 0.4, y: 0.2)), DashuRenderConfig(preset: .classic, size: 112, eyeBagIntensity: 0.0)),
+            ("Walk Laugh", DashuAnimationSnapshot(state: .walk, facing: 1, gazeOffset: CGPoint(x: 0.4, y: 0.1), walkPhase: 1.0), DashuRenderConfig(preset: .classic, size: 112, eyeBagIntensity: 0.0)),
+            ("Click Swat", DashuAnimationSnapshot(state: .swatRight, facing: 1, swatProgress: 0.5, swatSide: 1), DashuRenderConfig(preset: .classic, size: 112, eyeBagIntensity: 0.0)),
+            ("Official 老鼠药", DashuAnimationSnapshot(state: .sippingCoffee, totalTime: 1.2, facing: 1), DashuRenderConfig(preset: .classic, size: 108, eyeBagIntensity: 0.0)),
+            ("Nap 粘鼠板", DashuAnimationSnapshot(state: .nappingOnPad, totalTime: 1.5, facing: 1, eyeOpenness: 0), DashuRenderConfig(preset: .classic, size: 110, eyeBagIntensity: 0.0)),
+            ("Scroll Roll", DashuAnimationSnapshot(state: .scrollRoll, facing: 1, rollAngle: 0.5), DashuRenderConfig(preset: .classic, size: 112, eyeBagIntensity: 0.0)),
+            ("Shake Dizzy", DashuAnimationSnapshot(state: .dizzy, totalTime: 0.8, facing: 1, leanAngle: 0.12), DashuRenderConfig(preset: .classic, size: 112, eyeBagIntensity: 0.0)),
+            ("Pancake 鼠饼", DashuAnimationSnapshot(state: .pancake, facing: 1, scaleX: 1.48, scaleY: 0.42), DashuRenderConfig(preset: .classic, size: 112, eyeBagIntensity: 0.0)),
+            ("Overworked", DashuAnimationSnapshot(state: .sprint, facing: 1, walkPhase: 1.1), DashuRenderConfig(preset: .overworked, size: 112, eyeBagIntensity: 0.85))
         ]
 
         for (index, item) in cases.enumerated() {
